@@ -30,11 +30,11 @@ go run . -config-dir configs/providers -output output
 ## Cloudflare 部署
 
 1. 在 GitHub 仓库的 `Settings → Secrets and variables → Actions` 中添加各中转站凭据，名称与 `configs/providers/*.json` 中的环境变量一致。
-2. 在 Cloudflare `Workers & Pages` 中创建 Pages 项目，连接本仓库的 `main` 分支。
-3. Pages 构建命令留空，输出目录填写 `site`。
-4. 在 Actions 中手动运行一次 `Update model prices`，确认 `site/current.json` 生成后，Cloudflare Pages 会自动发布。
+2. 添加 `CLOUDFLARE_API_TOKEN`（需要 Pages 编辑权限）和 `CLOUDFLARE_ACCOUNT_ID`（当前账户 ID：`cbd1ed0d2f3a559db5b726f18a0f9765`）。
+3. 在 Cloudflare `Workers & Pages` 中创建的项目名称为 `transfer-station-models-comparison`，工作流会直接部署到该项目。
+4. 在 Actions 中手动运行一次 `Update model prices`，确认采集、部署均成功。
 
-工作流默认每 6 小时运行一次，也支持在 GitHub Actions 页面手动触发。Cloudflare Pages 的 Git 集成会在仓库推送后自动部署静态文件；定时触发由 GitHub Actions 完成。
+工作流默认每 6 小时运行一次，也支持在 GitHub Actions 页面手动触发。定时采集和 Cloudflare Pages 发布都由 GitHub Actions 完成。
 
 Windows 下也可以运行 `cmd\\build.cmd`，它会先格式化、测试，再将构建产物放入 `bin/`。
 

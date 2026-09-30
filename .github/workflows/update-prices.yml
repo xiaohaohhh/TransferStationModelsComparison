@@ -44,6 +44,13 @@ jobs:
           cp web/price-viewer.html site/index.html
           cp output/current.json site/current.json
 
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site --project-name=transfer-station-models-comparison --branch=main
+
       - name: Commit updated data
         run: |
           git config user.name "github-actions[bot]"
