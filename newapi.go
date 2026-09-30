@@ -61,6 +61,22 @@ func (p newAPIProvider) Fetch() (FetchResult, error) {
 	if err != nil {
 		return FetchResult{HTTPStatus: 401}, err
 	}
+	result, authErr := p.fetchAuthenticated(token, userID)
+	if authErr == nil {
+		return result, nil
+	}
+	// Some NewAPI deployments reject a personal token after its first use.
+	// Retry with a fresh account login before reporting the provider as failed.
+	if p.config.PersonalToken != "" && (result.HTTPStatus == http.StatusForbidden || result.HTTPStatus == http.StatusUnauthorized) && p.config.Username != "" && p.config.Password != "" {
+		token, userID, err = newAPIAccess(p.config.BaseURL, "", p.config.UserID, p.config.Username, p.config.Password)
+		if err == nil {
+			return p.fetchAuthenticated(token, userID)
+		}
+	}
+	return result, authErr
+}
+
+func (p newAPIProvider) fetchAuthenticated(token, userID string) (FetchResult, error) {
 
 	groupsBody, groupsStatus, err := newAPIGet(p.config.BaseURL, "/api/user/self/groups", token, userID)
 	if err != nil {
