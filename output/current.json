@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-10-01T00:32:00+08:00",
+  "generated_at": "2026-10-01T00:54:29+08:00",
   "providers": {
     "aicat": {
       "status": "success",
-      "fetched_at": "2026-10-01T00:32:00+08:00",
+      "fetched_at": "2026-10-01T00:54:29+08:00",
       "http_status": 200,
       "attempts": 1,
       "items": [
@@ -362,7 +362,7 @@
         {
           "provider": "aicat",
           "channel": "GPT",
-          "group": "GPT-随机降智",
+          "group": "GPT-不降智",
           "model": "gpt-5.5",
           "billing_mode": "token",
           "rate_multiplier": 0.14,
@@ -378,7 +378,7 @@
         {
           "provider": "aicat",
           "channel": "GPT",
-          "group": "GPT-随机降智",
+          "group": "GPT-不降智",
           "model": "gpt-5.6-sol",
           "billing_mode": "token",
           "rate_multiplier": 0.14,
@@ -394,7 +394,7 @@
         {
           "provider": "aicat",
           "channel": "GPT",
-          "group": "GPT-随机降智",
+          "group": "GPT-不降智",
           "model": "gpt-5.6-terra",
           "billing_mode": "token",
           "rate_multiplier": 0.14,
@@ -410,7 +410,7 @@
         {
           "provider": "aicat",
           "channel": "GPT",
-          "group": "GPT-随机降智",
+          "group": "GPT-不降智",
           "model": "gpt-6-astra",
           "billing_mode": "token",
           "rate_multiplier": 0.14,
@@ -426,7 +426,7 @@
         {
           "provider": "aicat",
           "channel": "GPT",
-          "group": "GPT-随机降智",
+          "group": "GPT-不降智",
           "model": "gpt-6-sol",
           "billing_mode": "token",
           "rate_multiplier": 0.14,
@@ -442,7 +442,7 @@
         {
           "provider": "aicat",
           "channel": "GPT",
-          "group": "GPT-随机降智",
+          "group": "GPT-不降智",
           "model": "gpt-6.1-sol",
           "billing_mode": "token",
           "rate_multiplier": 0.14,
@@ -458,7 +458,7 @@
         {
           "provider": "aicat",
           "channel": "GPT",
-          "group": "GPT-随机降智",
+          "group": "GPT-不降智",
           "model": "gpt-image-2.5-flare",
           "billing_mode": "per_request",
           "rate_multiplier": 0.14,
@@ -474,7 +474,7 @@
         {
           "provider": "aicat",
           "channel": "GPT",
-          "group": "GPT-随机降智",
+          "group": "GPT-不降智",
           "model": "gpt-image-2.5-sunburst",
           "billing_mode": "per_request",
           "rate_multiplier": 0.14,
@@ -1051,7 +1051,7 @@
     },
     "aicodelink": {
       "status": "failed",
-      "fetched_at": "2026-10-01T00:32:00+08:00",
+      "fetched_at": "2026-10-01T00:54:29+08:00",
       "data_fetched_at": "2026-09-30T16:49:56+08:00",
       "attempts": 3,
       "error": "NewAPI HTTP 403",
@@ -11236,7 +11236,7 @@
     },
     "wanju": {
       "status": "success",
-      "fetched_at": "2026-10-01T00:32:00+08:00",
+      "fetched_at": "2026-10-01T00:54:29+08:00",
       "http_status": 200,
       "attempts": 1,
       "items": [
@@ -14063,7 +14063,7 @@
     {
       "provider": "aicat",
       "channel": "GPT",
-      "group": "GPT-随机降智",
+      "group": "GPT-不降智",
       "model": "gpt-5.6-terra",
       "billing_mode": "token",
       "rate_multiplier": 0.14,
@@ -14079,7 +14079,7 @@
     {
       "provider": "aicat",
       "channel": "GPT",
-      "group": "GPT-随机降智",
+      "group": "GPT-不降智",
       "model": "gpt-6-sol",
       "billing_mode": "token",
       "rate_multiplier": 0.14,
@@ -14095,7 +14095,7 @@
     {
       "provider": "aicat",
       "channel": "GPT",
-      "group": "GPT-随机降智",
+      "group": "GPT-不降智",
       "model": "gpt-6.1-sol",
       "billing_mode": "token",
       "rate_multiplier": 0.14,
@@ -14671,7 +14671,7 @@
     {
       "provider": "aicat",
       "channel": "GPT",
-      "group": "GPT-随机降智",
+      "group": "GPT-不降智",
       "model": "gpt-5.5",
       "billing_mode": "token",
       "rate_multiplier": 0.14,
@@ -14687,7 +14687,7 @@
     {
       "provider": "aicat",
       "channel": "GPT",
-      "group": "GPT-随机降智",
+      "group": "GPT-不降智",
       "model": "gpt-5.6-sol",
       "billing_mode": "token",
       "rate_multiplier": 0.14,
@@ -15311,7 +15311,7 @@
     {
       "provider": "aicat",
       "channel": "GPT",
-      "group": "GPT-随机降智",
+      "group": "GPT-不降智",
       "model": "gpt-6-astra",
       "billing_mode": "token",
       "rate_multiplier": 0.14,
@@ -15887,7 +15887,7 @@
     {
       "provider": "aicat",
       "channel": "GPT",
-      "group": "GPT-随机降智",
+      "group": "GPT-不降智",
       "model": "gpt-image-2.5-flare",
       "billing_mode": "per_request",
       "rate_multiplier": 0.14,
@@ -15903,7 +15903,7 @@
     {
       "provider": "aicat",
       "channel": "GPT",
-      "group": "GPT-随机降智",
+      "group": "GPT-不降智",
       "model": "gpt-image-2.5-sunburst",
       "billing_mode": "per_request",
       "rate_multiplier": 0.14,
