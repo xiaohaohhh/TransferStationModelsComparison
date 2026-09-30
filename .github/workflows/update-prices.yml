@@ -36,6 +36,7 @@ jobs:
           AICODELINK_USERNAME: ${{ secrets.AICODELINK_USERNAME }}
           AICODELINK_PASSWORD: ${{ secrets.AICODELINK_PASSWORD }}
         run: go run . -config-dir configs/providers -output output
+        continue-on-error: true
 
       - name: Publish Pages files
         run: |
