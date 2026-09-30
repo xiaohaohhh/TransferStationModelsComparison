@@ -1,0 +1,8 @@
+{
+  "name": "wanju",
+  "base_url": "https://wanjckn.xyz",
+  "available_path": "/api/v1/channels/available?timezone=Asia%2FShanghai",
+  "email": "${WANJU_EMAIL}",
+  "password": "${WANJU_PASSWORD}",
+  "cookie": "${WANJU_COOKIE}"
+}

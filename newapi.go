@@ -11,13 +11,7 @@ import (
 	"strings"
 )
 
-const aicodelinkBaseURL = "https://aicodelink.top"
-const aicodelinkPersonalToken = "SU/ytGYJCp3yA3dTpxrkU/BUPfW9"
-const aicodelinkUserID = "1310"
-const aicodelinkUsername = "1044018070@qq.com"
-const aicodelinkPassword = "zt7194985316"
-
-type newAPIProvider struct{}
+type newAPIProvider struct{ config ProviderConfig }
 
 type newAPIEnvelope struct {
 	Success bool            `json:"success"`
@@ -52,31 +46,31 @@ type newAPIAuthResponse struct {
 	} `json:"data"`
 }
 
-func (newAPIProvider) Name() string { return "aicodelink" }
+func (p newAPIProvider) Name() string { return "aicodelink" }
 
-func (newAPIProvider) Fetch() (FetchResult, error) {
+func (p newAPIProvider) Fetch() (FetchResult, error) {
 	// NewAPI 的模型广场通常公开暴露 /api/pricing，优先使用匿名接口。
-	if pricingBody, status, err := newAPIGetAnonymous(aicodelinkBaseURL, "/api/pricing"); err == nil {
+	if pricingBody, status, err := newAPIGetAnonymous(p.config.BaseURL, "/api/pricing"); err == nil {
 		items, parseErr := parseNewAPIPublicPricing(pricingBody)
 		if parseErr == nil {
 			return FetchResult{HTTPStatus: status, Items: items}, nil
 		}
 	}
 
-	token, userID, err := newAPIAccess(aicodelinkBaseURL, aicodelinkPersonalToken, aicodelinkUserID, aicodelinkUsername, aicodelinkPassword)
+	token, userID, err := newAPIAccess(p.config.BaseURL, p.config.PersonalToken, p.config.UserID, p.config.Username, p.config.Password)
 	if err != nil {
 		return FetchResult{HTTPStatus: 401}, err
 	}
 
-	groupsBody, groupsStatus, err := newAPIGet(aicodelinkBaseURL, "/api/user/self/groups", token, userID)
+	groupsBody, groupsStatus, err := newAPIGet(p.config.BaseURL, "/api/user/self/groups", token, userID)
 	if err != nil {
 		return FetchResult{HTTPStatus: groupsStatus}, err
 	}
-	pricingBody, pricingStatus, err := newAPIGet(aicodelinkBaseURL, "/api/pricing", token, userID)
+	pricingBody, pricingStatus, err := newAPIGet(p.config.BaseURL, "/api/pricing", token, userID)
 	if err != nil {
 		return FetchResult{HTTPStatus: pricingStatus}, err
 	}
-	modelsBody, modelsStatus, err := newAPIGet(aicodelinkBaseURL, "/api/user/models", token, userID)
+	modelsBody, modelsStatus, err := newAPIGet(p.config.BaseURL, "/api/user/models", token, userID)
 	if err != nil {
 		return FetchResult{HTTPStatus: modelsStatus}, err
 	}

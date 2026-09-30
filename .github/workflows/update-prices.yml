@@ -1,0 +1,53 @@
+name: Update model prices
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 */6 * * *"
+
+permissions:
+  contents: write
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Test
+        run: go test ./...
+
+      - name: Collect prices
+        env:
+          AICAT_EMAIL: ${{ secrets.AICAT_EMAIL }}
+          AICAT_PASSWORD: ${{ secrets.AICAT_PASSWORD }}
+          AICAT_COOKIE: ${{ secrets.AICAT_COOKIE }}
+          WANJU_EMAIL: ${{ secrets.WANJU_EMAIL }}
+          WANJU_PASSWORD: ${{ secrets.WANJU_PASSWORD }}
+          WANJU_COOKIE: ${{ secrets.WANJU_COOKIE }}
+          AICODELINK_PERSONAL_TOKEN: ${{ secrets.AICODELINK_PERSONAL_TOKEN }}
+          AICODELINK_USER_ID: ${{ secrets.AICODELINK_USER_ID }}
+          AICODELINK_USERNAME: ${{ secrets.AICODELINK_USERNAME }}
+          AICODELINK_PASSWORD: ${{ secrets.AICODELINK_PASSWORD }}
+        run: go run . -config-dir configs/providers -output output
+
+      - name: Publish Pages files
+        run: |
+          rm -rf site
+          mkdir -p site
+          cp web/price-viewer.html site/index.html
+          cp output/current.json site/current.json
+
+      - name: Commit updated data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add output/current.json site
+          git diff --cached --quiet || git commit -m "更新模型价格数据"
+          git push

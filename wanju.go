@@ -1,20 +1,17 @@
 package main
 
-const wanjuBaseURL = "https://wanjckn.xyz"
-const wanjuURL = wanjuBaseURL + "/api/v1/channels/available?timezone=Asia%2FShanghai"
-const wanjuEmail = "1044018070@qq.com"
-const wanjuPassword = "zt7194985316"
-const wanjuCookie = ""
+import "strings"
 
-type wanjuProvider struct{}
+type wanjuProvider struct{ config ProviderConfig }
 
-func (wanjuProvider) Name() string { return "wanju" }
-func (wanjuProvider) Fetch() (FetchResult, error) {
-	token, cookie, err := login(wanjuBaseURL, wanjuEmail, wanjuPassword, wanjuCookie)
+func (p wanjuProvider) Name() string { return "wanju" }
+func (p wanjuProvider) Fetch() (FetchResult, error) {
+	endpoint := strings.TrimRight(p.config.BaseURL, "/") + p.config.AvailablePath
+	token, cookie, err := login(p.config.BaseURL, p.config.Email, p.config.Password, p.config.Cookie)
 	if err != nil {
 		return FetchResult{HTTPStatus: 401}, err
 	}
-	body, status, err := requestJSON(wanjuURL, map[string]string{
+	body, status, err := requestJSON(endpoint, map[string]string{
 		"Accept":            "application/json, text/plain, */*",
 		"Authorization":     "Bearer " + token,
 		"Cookie":            cookie,

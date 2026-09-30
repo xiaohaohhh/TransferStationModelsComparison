@@ -1,20 +1,17 @@
 package main
 
-const aicatBaseURL = "https://aicat.api.sumnece.com"
-const aicatURL = aicatBaseURL + "/api/v1/channels/available?timezone=Asia%2FShanghai"
-const aicatEmail = "1044018070@qq.com"
-const aicatPassword = "123456789"
-const aicatCookie = ""
+import "strings"
 
-type aicatProvider struct{}
+type aicatProvider struct{ config ProviderConfig }
 
-func (aicatProvider) Name() string { return "aicat" }
-func (aicatProvider) Fetch() (FetchResult, error) {
-	token, cookie, err := login(aicatBaseURL, aicatEmail, aicatPassword, aicatCookie)
+func (p aicatProvider) Name() string { return "aicat" }
+func (p aicatProvider) Fetch() (FetchResult, error) {
+	endpoint := strings.TrimRight(p.config.BaseURL, "/") + p.config.AvailablePath
+	token, cookie, err := login(p.config.BaseURL, p.config.Email, p.config.Password, p.config.Cookie)
 	if err != nil {
 		return FetchResult{HTTPStatus: 401}, err
 	}
-	body, status, err := requestJSON(aicatURL, map[string]string{
+	body, status, err := requestJSON(endpoint, map[string]string{
 		"Accept":        "application/json, text/plain, */*",
 		"Authorization": "Bearer " + token,
 		"Cookie":        cookie,

@@ -21,7 +21,7 @@
       <div><div class="eyebrow">MODEL PRICE COLLECTOR</div><h1 class="title">模型价格查看器</h1><p class="sub" id="subtitle">正在加载数据…</p></div>
       <div class="actions"><label class="file-label">选择 JSON 文件<input id="fileInput" type="file" accept=".json,application/json"></label></div>
     </header>
-    <div id="drop" class="drop">默认尝试读取 <code>../output/current.json</code>。如果浏览器禁止本地文件读取，请点击右上角选择 JSON 文件。</div>
+    <div id="drop" class="drop">默认尝试读取同目录的 <code>current.json</code>。如果浏览器禁止本地文件读取，请点击右上角选择 JSON 文件。</div>
     <section class="stats" id="stats"></section>
     <section class="panel toolbar">
       <input id="search" placeholder="搜索模型、供应商、分组或渠道…">
@@ -53,7 +53,7 @@
     function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
     $('search').oninput=render; $('provider').onchange=render; $('billing').onchange=render; $('sort').onchange=e=>{sortKey=e.target.value;render()};
     $('fileInput').onchange=e=>{const f=e.target.files[0];if(!f)return; const r=new FileReader();r.onload=()=>{try{normalize(JSON.parse(r.result));$('drop').textContent='已加载：'+f.name}catch(err){$('drop').textContent='JSON 解析失败：'+err.message}};r.readAsText(f)};
-    fetch('../output/current.json').then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()}).then(normalize).catch(()=>{$('subtitle').textContent='等待加载 JSON 文件';$('footer').textContent='提示：直接双击 HTML 时，浏览器可能阻止读取本地 JSON，请使用“选择 JSON 文件”。'});
+    fetch('current.json').then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()}).then(normalize).catch(()=>{$('subtitle').textContent='等待加载 JSON 文件';$('footer').textContent='提示：直接双击 HTML 时，浏览器可能阻止读取本地 JSON，请使用“选择 JSON 文件”。'});
   </script>
 </body>
 </html>

@@ -18,6 +18,7 @@ var webhookURL = ""
 func main() {
 	providerName := flag.String("provider", "all", "all|aicat|wanju|aicodelink")
 	output := flag.String("output", "output", "output directory")
+	configDir := flag.String("config-dir", "configs/providers", "provider configuration directory")
 	flag.Parse()
 	if *providerName != "all" && *providerName != "aicat" && *providerName != "wanju" && *providerName != "aicodelink" {
 		fmt.Fprintln(os.Stderr, "invalid -provider")
@@ -33,10 +34,30 @@ func main() {
 		os.Exit(1)
 	}
 	defer unlock()
-	registry := map[string]Provider{"aicat": aicatProvider{}, "wanju": wanjuProvider{}, "aicodelink": newAPIProvider{}}
+	configs, err := loadProviderConfigs(*configDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	registry := map[string]Provider{}
+	if cfg, ok := configs["aicat"]; ok {
+		registry["aicat"] = aicatProvider{config: cfg}
+	}
+	if cfg, ok := configs["wanju"]; ok {
+		registry["wanju"] = wanjuProvider{config: cfg}
+	}
+	if cfg, ok := configs["aicodelink"]; ok {
+		registry["aicodelink"] = newAPIProvider{config: cfg}
+	}
 	selected := []string{"aicat", "wanju", "aicodelink"}
 	if *providerName != "all" {
 		selected = []string{*providerName}
+	}
+	for _, name := range selected {
+		if _, ok := registry[name]; !ok {
+			fmt.Fprintf(os.Stderr, "未找到中转站配置: %s\n", name)
+			os.Exit(1)
+		}
 	}
 	snapshot := loadSnapshot(filepath.Join(*output, "current.json"))
 	if snapshot.Providers == nil {

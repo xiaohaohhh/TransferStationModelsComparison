@@ -1,0 +1,8 @@
+{
+  "name": "aicat",
+  "base_url": "https://aicat.api.sumnece.com",
+  "available_path": "/api/v1/channels/available?timezone=Asia%2FShanghai",
+  "email": "${AICAT_EMAIL}",
+  "password": "${AICAT_PASSWORD}",
+  "cookie": "${AICAT_COOKIE}"
+}

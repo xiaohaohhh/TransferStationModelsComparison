@@ -1,0 +1,5 @@
+configs/providers/*.local.json
+output/*.json
+output/.lock
+bin/*
+!.gitkeep
