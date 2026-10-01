@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-10-01T14:37:42+08:00",
+  "generated_at": "2026-10-01T14:39:39+08:00",
   "providers": {
     "aicat": {
       "status": "success",
-      "fetched_at": "2026-10-01T14:37:41+08:00",
+      "fetched_at": "2026-10-01T14:39:38+08:00",
       "http_status": 200,
       "attempts": 1,
       "items": [
@@ -1051,10 +1051,11 @@
     },
     "aicodelink": {
       "status": "failed",
-      "fetched_at": "2026-10-01T14:37:42+08:00",
+      "fetched_at": "2026-10-01T14:39:39+08:00",
       "data_fetched_at": "2026-09-30T16:49:56+08:00",
-      "attempts": 3,
-      "error": "NewAPI HTTP 403",
+      "http_status": 403,
+      "attempts": 1,
+      "error": "NewAPI Cloudflare challenge HTTP 403",
       "items": [
         {
           "provider": "aicodelink",
@@ -11236,7 +11237,7 @@
     },
     "wanju": {
       "status": "success",
-      "fetched_at": "2026-10-01T14:37:42+08:00",
+      "fetched_at": "2026-10-01T14:39:38+08:00",
       "http_status": 200,
       "attempts": 1,
       "items": [
