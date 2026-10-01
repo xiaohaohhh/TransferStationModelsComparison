@@ -32,6 +32,7 @@ jobs:
           WANJU_PASSWORD: ${{ secrets.WANJU_PASSWORD }}
           WANJU_COOKIE: ${{ secrets.WANJU_COOKIE }}
           AICODELINK_PERSONAL_TOKEN: ${{ secrets.AICODELINK_PERSONAL_TOKEN }}
+          AICODELINK_BASE_URL: ${{ secrets.AICODELINK_BASE_URL }}
           AICODELINK_USER_ID: ${{ secrets.AICODELINK_USER_ID }}
           AICODELINK_USERNAME: ${{ secrets.AICODELINK_USERNAME }}
           AICODELINK_PASSWORD: ${{ secrets.AICODELINK_PASSWORD }}

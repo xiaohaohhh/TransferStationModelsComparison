@@ -1,6 +1,6 @@
 {
   "name": "aicodelink",
-  "base_url": "https://aicodelink.top",
+  "base_url": "${AICODELINK_BASE_URL}",
   "personal_token": "${AICODELINK_PERSONAL_TOKEN}",
   "user_id": "${AICODELINK_USER_ID}",
   "username": "${AICODELINK_USERNAME}",
