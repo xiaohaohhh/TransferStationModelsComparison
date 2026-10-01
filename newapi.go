@@ -116,7 +116,7 @@ func newAPIGetAnonymous(baseURL, path string) ([]byte, int, error) {
 		return nil, resp.StatusCode, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, resp.StatusCode, fmt.Errorf("NewAPI 匿名接口 HTTP %d", resp.StatusCode)
+		return nil, resp.StatusCode, newAPIHTTPError(resp)
 	}
 	var envelope newAPIEnvelope
 	if err := json.Unmarshal(body, &envelope); err != nil {
@@ -228,7 +228,7 @@ func newAPIGet(baseURL, path, token, userID string) ([]byte, int, error) {
 		return nil, resp.StatusCode, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, resp.StatusCode, fmt.Errorf("NewAPI HTTP %d", resp.StatusCode)
+		return nil, resp.StatusCode, newAPIHTTPError(resp)
 	}
 	var envelope newAPIEnvelope
 	if err := json.Unmarshal(body, &envelope); err != nil {
@@ -241,6 +241,13 @@ func newAPIGet(baseURL, path, token, userID string) ([]byte, int, error) {
 		return nil, resp.StatusCode, fmt.Errorf("NewAPI 接口失败: %s", envelope.Message)
 	}
 	return body, resp.StatusCode, nil
+}
+
+func newAPIHTTPError(resp *http.Response) error {
+	if strings.EqualFold(resp.Header.Get("Cf-Mitigated"), "challenge") {
+		return fmt.Errorf("NewAPI Cloudflare challenge HTTP %d", resp.StatusCode)
+	}
+	return fmt.Errorf("NewAPI HTTP %d", resp.StatusCode)
 }
 
 func parseNewAPIItems(groupsBody, pricingBody, modelsBody []byte) ([]Item, error) {

@@ -109,20 +109,22 @@ type fetched struct {
 
 func fetchWithRetry(provider Provider) (fetched, error) {
 	var last error
+	var lastResult FetchResult
 	for attempt := 1; attempt <= 3; attempt++ {
 		result, err := provider.Fetch()
 		if err == nil {
 			return fetched{result, attempt}, nil
 		}
 		last = err
+		lastResult = result
 		if attempt < 3 && (strings.Contains(err.Error(), "HTTP 401") || strings.Contains(err.Error(), "HTTP 403") || strings.Contains(err.Error(), "HTTP 404")) {
-			break
+			return fetched{FetchResult: lastResult, Attempts: attempt}, last
 		}
 		if attempt < 3 {
 			time.Sleep(time.Duration([]int{2, 5}[attempt-1]) * time.Second)
 		}
 	}
-	return fetched{Attempts: 3}, last
+	return fetched{FetchResult: lastResult, Attempts: 3}, last
 }
 func loadSnapshot(path string) Snapshot {
 	data, err := os.ReadFile(path)

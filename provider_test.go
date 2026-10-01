@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"net/http"
+	"strings"
+	"testing"
+)
 
 func TestParseItemsTokenRateAndNullPricing(t *testing.T) {
 	body := []byte(`{
@@ -96,5 +100,15 @@ func TestParseNewAPIPublicPricing(t *testing.T) {
 	}
 	if items[1].BillingMode != "per_request" || *items[1].PerRequestPrice != 0.15 {
 		t.Fatalf("unexpected per-request item: %#v", items[1])
+	}
+}
+
+func TestNewAPIHTTPErrorIdentifiesCloudflareChallenge(t *testing.T) {
+	resp := &http.Response{
+		StatusCode: http.StatusForbidden,
+		Header:     http.Header{"Cf-Mitigated": []string{"challenge"}},
+	}
+	if err := newAPIHTTPError(resp); err == nil || !strings.Contains(err.Error(), "Cloudflare challenge HTTP 403") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
