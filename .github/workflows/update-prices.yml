@@ -36,15 +36,22 @@ jobs:
           AICODELINK_USER_ID: ${{ secrets.AICODELINK_USER_ID }}
           AICODELINK_USERNAME: ${{ secrets.AICODELINK_USERNAME }}
           AICODELINK_PASSWORD: ${{ secrets.AICODELINK_PASSWORD }}
+          SETTINGS_API_URL: https://model-price-collector-settings-api.10440180706719.workers.dev
         run: go run . -config-dir configs/providers -output output
         continue-on-error: true
 
       - name: Publish Pages files
         run: |
-          rm -rf site
           mkdir -p site
           cp web/price-viewer.html site/index.html
           cp output/current.json site/current.json
+
+      - name: Deploy Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site --project-name transfer-station-models-comparison --branch main
 
       - name: Commit updated data
         run: |

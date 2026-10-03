@@ -19,6 +19,7 @@ func main() {
 	providerName := flag.String("provider", "all", "all|aicat|wanju|aicodelink")
 	output := flag.String("output", "output", "output directory")
 	configDir := flag.String("config-dir", "configs/providers", "provider configuration directory")
+	settingsURL := flag.String("settings-url", os.Getenv("SETTINGS_API_URL"), "public settings API URL")
 	flag.Parse()
 	if *providerName != "all" && *providerName != "aicat" && *providerName != "wanju" && *providerName != "aicodelink" {
 		fmt.Fprintln(os.Stderr, "invalid -provider")
@@ -60,6 +61,10 @@ func main() {
 		}
 	}
 	snapshot := loadSnapshot(filepath.Join(*output, "current.json"))
+	var ignoreRules []IgnoreRule
+	if *settingsURL != "" {
+		ignoreRules = fetchIgnoreRules(*settingsURL)
+	}
 	if snapshot.Providers == nil {
 		snapshot.Providers = map[string]ProviderResult{}
 	}
@@ -82,7 +87,11 @@ func main() {
 			}
 			continue
 		}
-		snapshot.Providers[name] = ProviderResult{Status: "success", FetchedAt: now, HTTPStatus: result.HTTPStatus, Attempts: result.Attempts, Items: result.Items}
+		result.Items = applyGovernance(snapshot, name, result.Items, ignoreRules)
+		snapshot.Providers[name] = ProviderResult{
+			Status: "success", FetchedAt: now, DataFetchedAt: now,
+			HTTPStatus: result.HTTPStatus, Attempts: result.Attempts, Items: result.Items,
+		}
 		fmt.Printf("%s 成功: %d 条\n", name, len(result.Items))
 	}
 	snapshot.GeneratedAt = nowShanghai().Format(timeFormat)

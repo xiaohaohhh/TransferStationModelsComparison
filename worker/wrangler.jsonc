@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "model-price-collector-settings-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-03",
+  "workers_dev": true,
+  "kv_namespaces": [
+    {
+      "binding": "SETTINGS",
+      "id": "56705036923b40b8a9075188f5586462"
+    }
+  ],
+  "vars": {
+    "ALLOWED_ORIGIN": "https://zzzmodule.xhxh.indevs.in"
+  }
+}

@@ -22,6 +22,9 @@ type Item struct {
 	PeakMultiplier          string   `json:"peak_multiplier,omitempty"`
 	PeakStart               string   `json:"peak_start,omitempty"`
 	PeakEnd                 string   `json:"peak_end,omitempty"`
+	Ignored                 bool     `json:"ignored,omitempty"`
+	SuspectedExpired        bool     `json:"suspected_expired,omitempty"`
+	MissingSuccesses        int      `json:"missing_successes,omitempty"`
 }
 
 type ProviderResult struct {
