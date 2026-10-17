@@ -1,6 +1,12 @@
 package main
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+	"unicode"
+)
+
+var gptVariantPattern = regexp.MustCompile(`^gpt-?(\d+)(?:[.-](\d+))?-(luna|terra|sol|astra)(?:-|$)`)
 
 type IgnoreRule struct {
 	Provider string `json:"provider"`
@@ -19,7 +25,23 @@ func normalizeGovernancePart(value string) string {
 }
 
 func governanceSeries(model string) string {
-	n := normalizeGovernancePart(model)
+	n := strings.Map(func(r rune) rune {
+		if r >= '\uff01' && r <= '\uff5e' {
+			return r - 0xfee0
+		}
+		return r
+	}, model)
+	n = normalizeGovernancePart(n)
+	n = strings.Join(strings.FieldsFunc(n, func(r rune) bool {
+		return r == '-' || r == '_' || unicode.IsSpace(r) || (r >= '\u2010' && r <= '\u2015') || r == '\u2212'
+	}), "-")
+	if match := gptVariantPattern.FindStringSubmatch(n); match != nil {
+		version := match[1]
+		if match[2] != "" {
+			version += "." + match[2]
+		}
+		return "gpt-" + version + "-" + match[3]
+	}
 	for _, suffix := range []string{"-thinking", "-reasoning", "-reason", "-coder", "-coding", "-code", "-chat", "-instruct", "-preview", "-latest", "-fast", "-flash", "-pro", "-plus", "-mini", "-small", "-large", "-medium", "-turbo", "-sol", "-terra", "-astra"} {
 		if strings.HasSuffix(n, suffix) {
 			return strings.TrimSuffix(n, suffix)
