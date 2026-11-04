@@ -42,7 +42,7 @@
         <input id="search" placeholder="搜索模型、供应商、分组或渠道…">
         <select id="provider"><option value="">全部供应商</option></select>
         <select id="billing"><option value="">全部计费模式</option></select>
-        <select id="sort"><option value="model">按模型排序</option><option value="composite_price">综合价格（1M入+1M出）</option><option value="input_price">输入价格</option><option value="output_price">输出价格</option><option value="effective_rate_multiplier">倍率</option></select>
+        <select id="sort"><option value="composite_price">综合价格（1M入+1M出）</option><option value="model">按模型排序</option><option value="input_price">输入价格</option><option value="output_price">输出价格</option><option value="effective_rate_multiplier">倍率</option></select>
         <label><input id="excludeExpired" type="checkbox"> 排除疑似过期</label><span class="hint" id="resultCount"></span>
       </section>
       <section class="providers" id="providers"></section>
@@ -72,7 +72,7 @@
     </div>
   </main>
   <script>
-    const $=id=>document.getElementById(id); let all=[]; let meta={}; let sortKey='model';
+    const $=id=>document.getElementById(id); let all=[]; let meta={}; let sortKey='composite_price';
     const preferenceKey='model-price-collector.recommendations.v1';const syncKey='model-price-collector.public-settings.v1';const settingsApi='';let preferences=loadPreferences();let recommendationCatalog=[];let publishedVersion=0;let publicSettings={hiddenModels:[],group:"maker",ignoreRules:[],expiredHistory:[]};
     const fmt=v=>v===null||v===undefined||v===''?'—':(typeof v==='number'?String(v):v);
     const price=v=>v===null||v===undefined?'—':Number(v).toLocaleString('zh-CN',{maximumFractionDigits:8});

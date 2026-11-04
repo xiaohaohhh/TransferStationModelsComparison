@@ -9,6 +9,11 @@ const end = html.indexOf('    function renderRecommendations()', start);
 const helperStart = html.indexOf('    function matchesRecommendationIgnoreRule(');
 const source = html.slice(helperStart < 0 ? start : helperStart, end);
 
+test('defaults the price table to composite price', () => {
+  assert.match(html, /<select id="sort"><option value="composite_price">/);
+  assert.match(html, /let sortKey='composite_price';/);
+});
+
 function recommendations(items, rules) {
   const context = vm.createContext({
     all: items, publicSettings: { ignoreRules: rules },
