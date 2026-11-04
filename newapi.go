@@ -49,16 +49,16 @@ type newAPIAuthResponse struct {
 func (p newAPIProvider) Name() string { return "aicodelink" }
 
 func (p newAPIProvider) Fetch() (FetchResult, error) {
-	// NewAPI 的模型广场通常公开暴露 /api/pricing，优先使用匿名接口。
-	if pricingBody, status, err := newAPIGetAnonymous(p.config.BaseURL, "/api/pricing"); err == nil {
-		items, parseErr := parseNewAPIPublicPricing(pricingBody)
-		if parseErr == nil {
-			return FetchResult{HTTPStatus: status, Items: items}, nil
-		}
-	}
-
 	token, userID, err := newAPIAccess(p.config.BaseURL, p.config.PersonalToken, p.config.UserID, p.config.Username, p.config.Password)
 	if err != nil {
+		// Anonymous pricing has no authoritative model list. Use it only
+		// when no credentials were configured at all.
+		if strings.TrimSpace(p.config.PersonalToken) != "" || (strings.TrimSpace(p.config.Username) != "" && strings.TrimSpace(p.config.Password) != "") {
+			return FetchResult{HTTPStatus: 401}, err
+		}
+		if result, fallbackErr := p.fetchAnonymousPricing(); fallbackErr == nil {
+			return result, nil
+		}
 		return FetchResult{HTTPStatus: 401}, err
 	}
 	result, authErr := p.fetchAuthenticated(token, userID)
@@ -74,6 +74,15 @@ func (p newAPIProvider) Fetch() (FetchResult, error) {
 		}
 	}
 	return result, authErr
+}
+
+func (p newAPIProvider) fetchAnonymousPricing() (FetchResult, error) {
+	pricingBody, status, err := newAPIGetAnonymous(p.config.BaseURL, "/api/pricing")
+	if err != nil {
+		return FetchResult{HTTPStatus: status}, err
+	}
+	items, err := parseNewAPIPublicPricing(pricingBody)
+	return FetchResult{HTTPStatus: status, Items: items}, err
 }
 
 func (p newAPIProvider) fetchAuthenticated(token, userID string) (FetchResult, error) {

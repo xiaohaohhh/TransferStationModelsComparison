@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -78,6 +79,71 @@ func TestParseItemsSub2APIGroupModelsAndRates(t *testing.T) {
 	}
 }
 
+func TestParseItemsSub2APIAvailableChannelsEnvelope(t *testing.T) {
+	body := []byte(`{
+		"success": true,
+		"data": [{
+			"name": "active-channel",
+			"status": "active",
+			"platforms": [{
+				"platform": "openai",
+				"groups": [{"name": "vip", "rate_multiplier": 1}],
+				"supported_models": [{
+					"name": "available-model",
+					"pricing": {"billing_mode": "token", "input_price": 1, "output_price": 2}
+				}]
+			}]
+		}, {
+			"name": "inactive-channel",
+			"status": "inactive",
+			"platforms": [{
+				"groups": [{"name": "vip", "rate_multiplier": 1}],
+				"supported_models": [{
+					"name": "stale-model",
+					"pricing": {"billing_mode": "token", "input_price": 1, "output_price": 2}
+				}]
+			}]
+		}]
+	}`)
+
+	items, err := parseItems("test", body, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Model != "available-model" || items[0].Channel != "active-channel" {
+		t.Fatalf("got %#v, want only active channel model", items)
+	}
+}
+
+func TestParseItemsFiltersInactiveGroupPlatform(t *testing.T) {
+	body := []byte(`{
+		"success": true,
+		"data": [{
+			"name": "channel",
+			"platforms": [
+				{
+					"platform": "openai",
+					"groups": [{"name": "vip", "platform": "openai", "rate_multiplier": 1}],
+					"supported_models": [{"name": "available-model", "pricing": {"billing_mode": "token", "input_price": 1, "output_price": 2}}]
+				},
+				{
+					"platform": "anthropic",
+					"groups": [{"name": "vip", "platform": "openai", "rate_multiplier": 1}],
+					"supported_models": [{"name": "wrong-platform-model", "pricing": {"billing_mode": "token", "input_price": 1, "output_price": 2}}]
+				}
+			]
+		}]
+	}`)
+
+	items, err := parseItems("test", body, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Model != "available-model" {
+		t.Fatalf("got %#v, want only the model in its group platform", items)
+	}
+}
+
 func TestParseNewAPIPublicPricing(t *testing.T) {
 	body := []byte(`{
 		"success": true,
@@ -103,6 +169,27 @@ func TestParseNewAPIPublicPricing(t *testing.T) {
 	}
 }
 
+func TestParseNewAPIItemsFiltersDeletedModels(t *testing.T) {
+	groupsBody := []byte(`{"success":true,"data":{"vip":{"ratio":0.5}}}`)
+	pricingBody := []byte(`{
+		"success": true,
+		"data": [
+			{"model_name":"deleted-model","model_ratio":2,"enable_group":["vip"]},
+			{"model_name":"available-model","model_ratio":2,"enable_group":["vip"]}
+		],
+		"group_ratio": {"vip": 0.5}
+	}`)
+	modelsBody := []byte(`{"success":true,"data":["available-model"]}`)
+
+	items, err := parseNewAPIItems(groupsBody, pricingBody, modelsBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Model != "available-model" {
+		t.Fatalf("got %#v, want only available-model", items)
+	}
+}
+
 func TestNewAPIHTTPErrorIdentifiesCloudflareChallenge(t *testing.T) {
 	resp := &http.Response{
 		StatusCode: http.StatusForbidden,
@@ -110,5 +197,94 @@ func TestNewAPIHTTPErrorIdentifiesCloudflareChallenge(t *testing.T) {
 	}
 	if err := newAPIHTTPError(resp); err == nil || !strings.Contains(err.Error(), "Cloudflare challenge HTTP 403") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestNewAPIConfiguredCredentialsDoNotFallBackToAnonymousPricing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/user/login":
+			http.Error(w, "unavailable", http.StatusUnauthorized)
+		case "/api/pricing":
+			_, _ = w.Write([]byte(`{"success":true,"data":[],"group_ratio":{"vip":1}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	provider := newAPIProvider{config: ProviderConfig{
+		BaseURL:  server.URL,
+		Username: "user",
+		Password: "password",
+	}}
+	if _, err := provider.Fetch(); err == nil {
+		t.Fatal("expected authentication failure instead of anonymous pricing fallback")
+	}
+}
+
+func TestNewAPIFetchUsesAuthoritativeUserModels(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/user/self/groups":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"vip":{"ratio":0.5}}}`))
+		case "/api/pricing":
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"model_name":"deleted-model","model_ratio":2,"enable_group":["vip"]},{"model_name":"available-model","model_ratio":2,"enable_group":["vip"]}],"group_ratio":{"vip":0.5}}`))
+		case "/api/user/models":
+			_, _ = w.Write([]byte(`{"success":true,"data":["available-model"]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	provider := newAPIProvider{config: ProviderConfig{BaseURL: server.URL, PersonalToken: "token", UserID: "1"}}
+	result, err := provider.Fetch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || result.Items[0].Model != "available-model" {
+		t.Fatalf("got %#v, want only authoritative model", result.Items)
+	}
+}
+
+func TestSub2APIFetchUsesAvailableChannels(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/auth/login":
+			_, _ = w.Write([]byte(`{"access_token":"token"}`))
+		case "/api/v1/channels/available":
+			_, _ = w.Write([]byte(`{
+				"success": true,
+				"data": [{
+					"name": "active-channel",
+					"platforms": [{
+						"platform": "openai",
+						"groups": [{"name": "vip", "rate_multiplier": 1}],
+						"supported_models": [{
+							"name": "available-model",
+							"pricing": {"billing_mode": "token", "input_price": 1, "output_price": 2}
+						}]
+					}]
+				}]
+			}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	provider := aicatProvider{config: ProviderConfig{
+		BaseURL:       server.URL,
+		AvailablePath: "/api/v1/channels/available",
+		Email:         "user",
+		Password:      "password",
+	}}
+	result, err := provider.Fetch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || result.Items[0].Model != "available-model" {
+		t.Fatalf("got %#v, want available channel model", result.Items)
 	}
 }

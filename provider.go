@@ -14,18 +14,26 @@ type apiResponse struct {
 	Message string       `json:"message"`
 	Data    []apiChannel `json:"data"`
 }
+type apiEnvelope struct {
+	Success bool            `json:"success"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data"`
+}
 type apiChannel struct {
 	Name      string        `json:"name"`
+	Status    string        `json:"status"`
 	Platforms []apiPlatform `json:"platforms"`
 }
 type apiPlatform struct {
-	Groups []apiGroup `json:"groups"`
-	Models []apiModel `json:"supported_models"`
+	Platform string     `json:"platform"`
+	Groups   []apiGroup `json:"groups"`
+	Models   []apiModel `json:"supported_models"`
 }
 type apiGroup struct {
 	Name      string     `json:"name"`
 	Rate      float64    `json:"rate_multiplier"`
 	UserRate  *float64   `json:"user_rate_multiplier"`
+	Platform  string     `json:"platform"`
 	Peak      bool       `json:"peak_rate_enabled"`
 	PeakStart string     `json:"peak_start"`
 	PeakEnd   string     `json:"peak_end"`
@@ -55,13 +63,26 @@ func parseItems(provider string, body []byte, allowImage bool) ([]Item, error) {
 	if err := decodeResponse(body, &response); err != nil {
 		return nil, err
 	}
-	if response.Code != 0 {
+	var envelope apiEnvelope
+	if err := json.Unmarshal(body, &envelope); err == nil && envelope.Data != nil {
+		var channels []apiChannel
+		if err := json.Unmarshal(envelope.Data, &channels); err == nil {
+			response.Data = channels
+		}
+	}
+	if response.Code != 0 && (!envelope.Success || envelope.Data == nil) {
 		return nil, fmt.Errorf("business code %d: %s", response.Code, response.Message)
 	}
 	items := make([]Item, 0)
 	for _, channel := range response.Data {
+		if status := strings.TrimSpace(channel.Status); status != "" && !strings.EqualFold(status, "active") {
+			continue
+		}
 		for _, platform := range channel.Platforms {
 			for _, group := range platform.Groups {
+				if groupPlatform := strings.TrimSpace(group.Platform); groupPlatform != "" && strings.TrimSpace(platform.Platform) != "" && !strings.EqualFold(groupPlatform, strings.TrimSpace(platform.Platform)) {
+					continue
+				}
 				models := group.Models
 				if len(models) == 0 {
 					models = group.ModelsAlt
@@ -74,10 +95,10 @@ func parseItems(provider string, body []byte, allowImage bool) ([]Item, error) {
 					if modelName == "" {
 						continue
 					}
-					if model.Pricing == nil {
+					pricing := model.Pricing
+					if pricing == nil {
 						continue
 					}
-					pricing := model.Pricing
 					billing := pricing.Billing
 					if billing == "" {
 						billing = "token"
