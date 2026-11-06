@@ -36,6 +36,9 @@ jobs:
           AICODELINK_USER_ID: ${{ secrets.AICODELINK_USER_ID }}
           AICODELINK_USERNAME: ${{ secrets.AICODELINK_USERNAME }}
           AICODELINK_PASSWORD: ${{ secrets.AICODELINK_PASSWORD }}
+          TUOYUAN_EMAIL: ${{ secrets.TUOYUAN_EMAIL }}
+          TUOYUAN_PASSWORD: ${{ secrets.TUOYUAN_PASSWORD }}
+          TUOYUAN_COOKIE: ${{ secrets.TUOYUAN_COOKIE }}
           SETTINGS_API_URL: https://model-price-collector-settings-api.10440180706719.workers.dev
         run: go run . -config-dir configs/providers -output output
         continue-on-error: true
@@ -44,6 +47,7 @@ jobs:
         run: |
           mkdir -p site
           cp web/price-viewer.html site/index.html
+          cp web/price-viewer.html site/price-viewer.html
           cp output/current.json site/current.json
 
 

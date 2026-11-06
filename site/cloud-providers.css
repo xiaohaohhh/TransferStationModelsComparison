@@ -1,0 +1,36 @@
+.provider-management-head{flex-wrap:wrap}
+.provider-management-head>span{margin-left:auto}
+.provider-management-head button{height:34px;border-radius:6px}
+.provider-manage-actions{flex-wrap:wrap;justify-content:flex-end}
+.provider-management-title{display:flex;align-items:center;gap:8px}
+.provider-management-title small{font-weight:400;color:var(--muted)}
+.cloud-provider-status{margin-bottom:10px;color:var(--muted);overflow-wrap:anywhere}
+.cloud-provider-status:empty{display:none}
+.provider-manage-meta .cloud-error{color:var(--bad);max-width:600px;overflow-wrap:anywhere}
+.cloud-dialog{width:min(700px,calc(100vw - 24px));max-height:calc(100dvh - 32px);overflow:auto;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text)}
+.cloud-dialog::backdrop{background:#152b2370}
+.cloud-dialog-header{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--line)}
+.cloud-dialog-header h2{font-size:18px;margin:0}
+.cloud-dialog-header button{height:32px;border:0;background:transparent;border-radius:6px}
+.cloud-form{padding:20px}
+.cloud-form fieldset{border:0;padding:0;margin:0;min-width:0}
+.cloud-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.cloud-form label{display:grid;gap:5px;font-size:13px;color:var(--muted);min-width:0}
+.cloud-form [hidden]{display:none!important}
+.cloud-form input,.cloud-form select,.cloud-form textarea{width:100%;min-width:0;height:38px;border:1px solid var(--line);border-radius:6px;padding:8px 10px;background:var(--panel);color:var(--text);font:inherit;letter-spacing:0}
+.cloud-form textarea{height:84px;resize:vertical}
+.cloud-form .full{grid-column:1/-1}
+.cloud-form .check-field{display:flex;align-items:center;gap:8px}
+.cloud-form .check-field input{width:16px;height:16px}
+.cloud-form details{margin-top:16px}
+.cloud-form summary{cursor:pointer;font-weight:650}
+.cloud-form details .cloud-form-grid{margin-top:14px}
+.cloud-form-footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:18px}
+.cloud-form-footer button{border-radius:6px}
+.cloud-form-status{margin-top:14px;overflow-wrap:anywhere;white-space:pre-line;min-height:20px;font-size:13px}
+.cloud-log-list{padding:4px 20px 20px;max-height:60vh;overflow:auto}
+.cloud-log-entry{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.cloud-dialog :focus-visible{outline:3px solid #a8cdbd;outline-offset:2px}
+.provider-manage-item{scroll-margin-top:20px}
+@media(max-width:1440px){.recommendation-settings .ignore-toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.cloud-form-grid{grid-template-columns:1fr}.cloud-form .full{grid-column:1}.cloud-form{padding:16px}.provider-manage-actions{justify-content:start}.provider-manage-actions button{flex:0 0 auto}.provider-management-head>span{margin-left:0}.provider-management-title{flex-wrap:wrap}.cloud-form-footer button{flex:1}.cloud-dialog-header{padding:14px 16px}}

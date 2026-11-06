@@ -1,0 +1,8 @@
+{
+  "name": "model-price-collector-settings-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

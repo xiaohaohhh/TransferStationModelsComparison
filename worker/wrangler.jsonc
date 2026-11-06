@@ -4,6 +4,25 @@
   "main": "src/index.js",
   "compatibility_date": "2026-10-03",
   "workers_dev": true,
+  "assets": {
+    "directory": "../web",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "model-price-collector",
+      "database_id": "0cfabcf3-69fe-48c3-95bd-0479f4e5ecdd",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": {
+    "crons": ["*/15 * * * *"]
+  },
+  "observability": {
+    "enabled": true
+  },
   "kv_namespaces": [
     {
       "binding": "SETTINGS",

@@ -16,12 +16,12 @@ import (
 var webhookURL = ""
 
 func main() {
-	providerName := flag.String("provider", "all", "all|aicat|wanju|aicodelink")
+	providerName := flag.String("provider", "all", "all|aicat|wanju|aicodelink|tuoyuan")
 	output := flag.String("output", "output", "output directory")
 	configDir := flag.String("config-dir", "configs/providers", "provider configuration directory")
 	settingsURL := flag.String("settings-url", os.Getenv("SETTINGS_API_URL"), "public settings API URL")
 	flag.Parse()
-	if *providerName != "all" && *providerName != "aicat" && *providerName != "wanju" && *providerName != "aicodelink" {
+	if *providerName != "all" && *providerName != "aicat" && *providerName != "wanju" && *providerName != "aicodelink" && *providerName != "tuoyuan" {
 		fmt.Fprintln(os.Stderr, "invalid -provider")
 		os.Exit(1)
 	}
@@ -50,7 +50,10 @@ func main() {
 	if cfg, ok := configs["aicodelink"]; ok {
 		registry["aicodelink"] = newAPIProvider{config: cfg}
 	}
-	selected := []string{"aicat", "wanju", "aicodelink"}
+	if cfg, ok := configs["tuoyuan"]; ok {
+		registry["tuoyuan"] = tuoyuanProvider{config: cfg}
+	}
+	selected := []string{"aicat", "wanju", "aicodelink", "tuoyuan"}
 	if *providerName != "all" {
 		selected = []string{*providerName}
 	}
@@ -61,15 +64,35 @@ func main() {
 		}
 	}
 	snapshot := loadSnapshot(filepath.Join(*output, "current.json"))
-	var ignoreRules []IgnoreRule
-	if *settingsURL != "" {
-		ignoreRules = fetchIgnoreRules(*settingsURL)
-	}
+	settings := fetchPublicSettings(*settingsURL)
 	if snapshot.Providers == nil {
 		snapshot.Providers = map[string]ProviderResult{}
 	}
+	for name := range snapshot.Providers {
+		if providerDispositionFor(name, settings) == deleteProvider {
+			delete(snapshot.Providers, name)
+		}
+	}
 	failed := false
 	for _, name := range selected {
+		switch providerDispositionFor(name, settings) {
+		case deleteProvider:
+			delete(snapshot.Providers, name)
+			fmt.Printf("%s 已删除，跳过采集\n", name)
+			continue
+		case disableProvider:
+			old := snapshot.Providers[name]
+			old.Status = "disabled"
+			old.Error = ""
+			old.HTTPStatus = 0
+			old.Attempts = 0
+			if old.Items == nil {
+				old.Items = []Item{}
+			}
+			snapshot.Providers[name] = old
+			fmt.Printf("%s 已禁用，跳过采集\n", name)
+			continue
+		}
 		result, err := fetchWithRetry(registry[name])
 		now := nowShanghai().Format(timeFormat)
 		old := snapshot.Providers[name]
@@ -87,7 +110,7 @@ func main() {
 			}
 			continue
 		}
-		result.Items = applyGovernance(snapshot, name, result.Items, ignoreRules)
+		result.Items = applyGovernance(snapshot, name, result.Items, settings.IgnoreRules)
 		snapshot.Providers[name] = ProviderResult{
 			Status: "success", FetchedAt: now, DataFetchedAt: now,
 			HTTPStatus: result.HTTPStatus, Attempts: result.Attempts, Items: result.Items,

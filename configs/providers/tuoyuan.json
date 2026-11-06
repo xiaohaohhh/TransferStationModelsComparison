@@ -1,0 +1,8 @@
+{
+  "name": "tuoyuan",
+  "base_url": "https://ai.tuava.cn",
+  "available_path": "/api/v1/channels/available?timezone=Asia%2FShanghai",
+  "email": "${TUOYUAN_EMAIL}",
+  "password": "${TUOYUAN_PASSWORD}",
+  "cookie": "${TUOYUAN_COOKIE}"
+}

@@ -1,3 +1,6 @@
+import { settingsStore } from "./storage.js";
+import { providerAPI, scheduledCollection } from "./providers.js";
+
 const CONFIG_KEY = "published";
 const ALLOWED_ORIGINS = new Set([
   "https://zzzmodule.xhxh.indevs.in",
@@ -9,7 +12,7 @@ function response(body, status, origin) {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
     "access-control-allow-origin": origin,
-    "access-control-allow-methods": "GET, PUT, DELETE, OPTIONS",
+    "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
     "access-control-allow-headers": "content-type",
     "vary": "Origin"
   }});
@@ -32,7 +35,18 @@ function validConfig(value) {
     value.ignoreRules.every(rule => rule && typeof rule.provider === "string" && rule.provider.length <= 100 &&
       ((typeof rule.series === "string" && rule.series.length <= 200 && !rule.group) ||
        (typeof rule.group === "string" && rule.group.length <= 200 && !rule.series))) &&
+    validProviderList(value.disabledProviders) &&
+    validProviderList(value.deletedProviders) &&
     typeof value.note === "string";
+}
+
+function validProviderList(value) {
+  return value === undefined || (Array.isArray(value) && value.length <= 200 &&
+    value.every(provider => typeof provider === "string" && provider.trim().length > 0 && provider.length <= 100));
+}
+
+function normalizedProviderList(value) {
+  return [...new Set((value || []).map(provider => provider.trim()))];
 }
 
 function beijingNow() {
@@ -45,10 +59,11 @@ function beijingNow() {
 function snapshotOf(value, note) {
   return { version: value.version || 0, publishedAt: value.publishedAt || beijingNow(),
     note, hiddenModels: value.hiddenModels || [], group: value.group || "maker",
-    ignoreRules: value.ignoreRules || [], expiredHistory: value.expiredHistory || [] };
+    ignoreRules: value.ignoreRules || [], disabledProviders: value.disabledProviders || [],
+    deletedProviders: value.deletedProviders || [], expiredHistory: value.expiredHistory || [] };
 }
 
-export default {
+const settingsHandler = {
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";
     if (!ALLOWED_ORIGINS.has(origin)) return new Response("Forbidden", { status: 403 });
@@ -58,8 +73,10 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/api/settings" && request.method === "GET") {
       const value = await env.SETTINGS.get(CONFIG_KEY, "json");
-      const { history, ...published } = value || { version: 0, publishedAt: null, note: "", hiddenModels: [], group: "maker", ignoreRules: [], expiredHistory: [] };
-      return response(published, 200, origin);
+      const { history, ...published } = value || { version: 0, publishedAt: null, note: "", hiddenModels: [],
+        group: "maker", ignoreRules: [], disabledProviders: [], deletedProviders: [], expiredHistory: [] };
+      return response({ ...published, disabledProviders: published.disabledProviders || [],
+        deletedProviders: published.deletedProviders || [] }, 200, origin);
     }
     if (url.pathname === "/api/settings" && request.method === "PUT") {
       let incoming;
@@ -69,7 +86,10 @@ export default {
       if (incoming.expectedVersion !== current.version) return response({ error: "version conflict", version: current.version }, 409, origin);
       const history = [snapshotOf(current, current.note || "previous version"), ...(current.history || [])].slice(0, 10);
       const published = { version: current.version + 1, publishedAt: beijingNow(), note: incoming.note.slice(0, 200),
-        hiddenModels: incoming.hiddenModels, group: incoming.group, ignoreRules: incoming.ignoreRules, expiredHistory: incoming.expiredHistory || [], history };
+        hiddenModels: incoming.hiddenModels, group: incoming.group, ignoreRules: incoming.ignoreRules,
+        disabledProviders: normalizedProviderList(incoming.disabledProviders),
+        deletedProviders: normalizedProviderList(incoming.deletedProviders),
+        expiredHistory: incoming.expiredHistory || [], history };
       const check = await env.SETTINGS.get(CONFIG_KEY, "json");
       if ((check?.version || 0) !== current.version) return response({ error: "version conflict", version: check.version }, 409, origin);
       await env.SETTINGS.put(CONFIG_KEY, JSON.stringify(published));
@@ -98,7 +118,8 @@ export default {
       const target = (current.history || []).find(item => item.version === incoming.version);
       if (!target) return response({ error: "version unavailable" }, 404, origin);
       const history = [snapshotOf(current, "before rollback"), ...(current.history || [])].slice(0, 10);
-      const published = { ...target, version: current.version + 1, publishedAt: beijingNow(), note: `rollback to ${target.version}`, history };
+      const published = { ...target, version: current.version + 1, publishedAt: beijingNow(), note: `rollback to ${target.version}`,
+        disabledProviders: target.disabledProviders || [], deletedProviders: target.deletedProviders || [], history };
       await env.SETTINGS.put(CONFIG_KEY, JSON.stringify(published));
       return response({ version: published.version, publishedAt: published.publishedAt }, 200, origin);
     }
@@ -106,3 +127,39 @@ export default {
   }
 };
 
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (!url.pathname.startsWith("/api/")) {
+      if (!env.ASSETS) return new Response("Not found", { status: 404 });
+      if (url.pathname === "/") url.pathname = "/price-viewer.html";
+      return env.ASSETS.fetch(new Request(url, request));
+    }
+    const origin = request.headers.get("Origin") || url.origin;
+    const allowed = ALLOWED_ORIGINS.has(origin) || origin === url.origin ||
+      /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+    if (!allowed) return new Response("Forbidden", { status: 403 });
+    if (request.method === "OPTIONS") return response({}, 200, origin);
+    try {
+      if (url.pathname.startsWith("/api/providers") || url.pathname === "/api/snapshot") {
+        const result = await providerAPI(request, env, url);
+        return response(result || { error: "not found" }, result === undefined ? 404 : 200, origin);
+      }
+      const headers = new Headers(request.headers);
+      headers.set("Origin", "https://zzzmodule.xhxh.indevs.in");
+      const result = await settingsHandler.fetch(new Request(request, { headers }), {
+        ...env, SETTINGS: await settingsStore(env)
+      });
+      const out = new Headers(result.headers);
+      out.set("access-control-allow-origin", origin);
+      out.set("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS");
+      return new Response(result.body, { status: result.status, headers: out });
+    } catch (error) {
+      const message = /^(D1_|SQLITE|OperationError)/.test(error.message) ? "云端存储操作失败，请稍后重试" : error.message;
+      return response({ error: message }, error.status || 400, origin);
+    }
+  },
+  async scheduled(_controller, env) {
+    await scheduledCollection(env);
+  }
+};

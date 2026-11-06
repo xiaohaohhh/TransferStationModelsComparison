@@ -4,3 +4,6 @@ output/.lock
 bin/*
 .wrangler/
 !.gitkeep
+node_modules/
+worker/.dev.vars
+worker/worker-configuration.d.ts

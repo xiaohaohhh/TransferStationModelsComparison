@@ -288,3 +288,47 @@ func TestSub2APIFetchUsesAvailableChannels(t *testing.T) {
 		t.Fatalf("got %#v, want available channel model", result.Items)
 	}
 }
+
+func TestTuoyuanFetchUsesAvailableChannels(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/auth/login":
+			_, _ = w.Write([]byte(`{"code":0,"data":{"access_token":"token"}}`))
+		case "/api/v1/channels/available":
+			if got := r.Header.Get("Authorization"); got != "Bearer token" {
+				t.Fatalf("authorization = %q", got)
+			}
+			_, _ = w.Write([]byte(`{
+				"code": 0,
+				"data": [{
+					"name": "tuoyuan-channel",
+					"platforms": [{
+						"platform": "openai",
+						"groups": [{"name": "vip", "rate_multiplier": 1}],
+						"supported_models": [{
+							"name": "tuoyuan-model",
+							"pricing": {"billing_mode": "token", "input_price": 1, "output_price": 2}
+						}]
+					}]
+				}]
+			}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	provider := tuoyuanProvider{config: ProviderConfig{
+		BaseURL:       server.URL,
+		AvailablePath: "/api/v1/channels/available",
+		Email:         "user",
+		Password:      "password",
+	}}
+	result, err := provider.Fetch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || result.Items[0].Provider != "tuoyuan" || result.Items[0].Model != "tuoyuan-model" {
+		t.Fatalf("got %#v, want tuoyuan model", result.Items)
+	}
+}

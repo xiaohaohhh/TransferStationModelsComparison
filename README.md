@@ -2,6 +2,32 @@
 
 采集模型价格并生成 JSON 快照的 Go 项目。
 
+## 云端版本 v2
+
+日常运行已迁移到 Cloudflare Worker + D1。页面、供应商配置、加密凭据、
+价格结果、配置历史与采集日志均由 Worker 管理；Pages 保留原域名并代理至 Worker。
+
+- 在页面的“供应商管理”中添加 Sub2API / New API 站点，测试连接后保存并采集。
+- 同协议站点不再需要修改 Go 文件、GitHub Secrets 或重新部署。
+- 默认每 6 小时采集；Cron 每 15 分钟检查到期供应商，每次最多处理 4 家。
+- 编辑供应商配置立即保存；启用、禁用、删除与推荐设置通过“保存并发布”统一提交。
+- 采集失败保留上次成功价格；连续三次成功采集缺失的模型标记为疑似过期。
+- 凭据以 AES-GCM 加密保存于 D1，`CREDENTIALS_KEY` 为独立 Worker Secret。
+  不要轮换或删除该密钥，除非先解密迁移现有凭据。
+- 原有 Go 采集器保留为备用工具，定时任务切换验证后停用。
+
+```powershell
+cd worker
+npm test
+npx wrangler d1 migrations apply model-price-collector --remote
+npx wrangler deploy
+```
+
+首次部署必须设置随机的 32 字节 base64 `CREDENTIALS_KEY` Secret。
+`worker/scripts/seed.mjs <临时 SQL 路径>` 可导入旧快照（不含凭据）；
+一次性工作流 `Migrate suppliers to Cloudflare` 从现有 GitHub Secrets 迁入凭据，
+迁移完成后无需再次运行。
+
 ## 目录
 
 - `*.go`：采集器源码与 Go 测试。
@@ -19,7 +45,7 @@ go test ./...
 go run . -output output
 ```
 
-中转站账号、密码和 Token 通过环境变量注入，例如 `AICAT_EMAIL`、`AICAT_PASSWORD`、`AICODELINK_PERSONAL_TOKEN`。也可以使用 `-config-dir` 指定另一套配置目录：
+中转站账号、密码和 Token 通过环境变量注入，例如 `AICAT_EMAIL`、`AICAT_PASSWORD`、`AICODELINK_PERSONAL_TOKEN`、`TUOYUAN_EMAIL`。也可以使用 `-config-dir` 指定另一套配置目录：
 
 ```powershell
 go run . -config-dir configs/providers -output output
