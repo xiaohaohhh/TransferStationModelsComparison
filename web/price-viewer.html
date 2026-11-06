@@ -3,7 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>模型价格查看器</title>
+  <title>模型价格工作台</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
     :root{--bg:#f5f7fb;--panel:#fff;--panel-soft:#f8fafc;--text:#182230;--muted:#6b7788;--line:#e5eaf0;--accent:#2563eb;--accent-dark:#1d4ed8;--accent-bg:#eff6ff;--good:#16805a;--bad:#c43d4b;--warn:#b7791f;--shadow:0 10px 30px rgba(35,53,80,.06)}
     *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
@@ -33,28 +36,36 @@
     @media(max-width:680px){.toolbar{grid-template-columns:minmax(0,1fr) auto;gap:8px}.toolbar #search,.toolbar #billing,.toolbar #sort{grid-column:1/-1}.toolbar .expired-toggle{grid-column:1}.toolbar .hint{grid-column:2;justify-self:end}.settings-grid{gap:18px}.settings-grid>section+section{border-left:0;border-top:1px solid var(--line);padding:18px 0 0}.recommendation-settings .model-toolbar{grid-template-columns:minmax(0,1fr) auto}.model-toolbar input[type=search]{grid-column:1/-1}.model-bulk-actions{grid-column:1/-1;grid-row:2;width:max-content}.model-toolbar>label{grid-column:1/-1;padding:0}.model-toolbar select{grid-column:1/-1;min-width:0}.recommendation-settings .ignore-toolbar{grid-template-columns:1fr 1fr}.ignore-toolbar input{grid-column:1/-1}.ignore-toolbar button{grid-column:1/-1;width:100%}.admin-toolbar{display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:8px}.admin-toolbar input{max-width:none}.provider-management{padding:16px}.provider-manage-item{grid-template-columns:1fr}.provider-manage-actions{width:100%}.provider-manage-actions button{flex:1}.side-footer{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}.side-footer .page-version,.side-footer .cloud-version{grid-column:1}.side-footer #publishSettings{grid-column:2;grid-row:1/3}.side-footer .sync-status{grid-column:1/-1}}
   </style>
   <link rel="stylesheet" href="cloud-providers.css">
+  <link rel="stylesheet" href="m3-expressive.css">
 </head>
 <body>
   <main class="shell">
     <aside class="sidebar">
-      <div class="side-brand">价格查看器</div>
+      <div class="side-brand">模型价格工作台</div>
       <nav class="side-nav" aria-label="页面导航">
-        <a href="#overview" class="active">总览</a><a href="#recommendations">推荐模型</a><a href="#providerManagementTitle" id="providersNav">供应商管理</a><a href="#historyList" id="historyNav">配置历史</a>
+        <a href="#overview" class="active" data-view-link="overview">总览</a><a href="#recommendations" data-view-link="recommendations">推荐模型</a><a href="#providerManagementTitle" id="providersNav" data-view-link="providers">供应商</a><a href="#price-list" data-view-link="prices">价格明细</a><a href="#historyList" id="historyNav" data-view-link="settings">设置</a>
       </nav>
       <div class="side-footer">
-        <span class="page-version" id="pageVersion">页面版本 v2.0.1</span>
+        <span class="page-version" id="pageVersion">页面版本 v2.1.0</span>
         <span class="cloud-version" id="cloudVersion">公开配置版本：读取中</span>
         <button class="primary" id="publishSettings" type="button">保存并发布</button>
         <div class="sync-status" id="syncStatus" role="status" aria-live="polite">等待云端配置…</div>
       </div>
     </aside>
     <div class="workspace">
+      <section class="page-view" data-view="overview">
       <header class="top" id="overview">
         <div><div class="eyebrow">MODEL PRICE COLLECTOR</div><h1 class="title">价格总览</h1><p class="sub" id="subtitle">正在加载数据…</p></div>
         <div class="top-actions"><label class="file-label">选择 JSON 文件<input id="fileInput" type="file" accept=".json,application/json"></label></div>
       </header>
       <div id="drop" class="drop" role="status">正在读取云端价格…</div>
       <section class="stats" id="stats"></section>
+      <section class="providers" id="providers"></section>
+      </section>
+      <section class="page-view" data-view="recommendations" hidden>
+      <section class="recommendations" id="recommendations"></section>
+      </section>
+      <section class="page-view" data-view="prices" hidden>
       <section class="panel toolbar" aria-label="筛选价格">
         <input id="search" placeholder="搜索模型、供应商、分组或渠道…">
         <select id="provider"><option value="">全部供应商</option></select>
@@ -62,11 +73,28 @@
         <select id="sort"><option value="composite_price">综合价格（1M入+1M出）</option><option value="model">按模型排序</option><option value="input_price">输入价格</option><option value="output_price">输出价格</option><option value="effective_rate_multiplier">倍率</option></select>
         <label class="expired-toggle"><input id="excludeExpired" type="checkbox"><span class="toggle-track" aria-hidden="true"></span><span class="toggle-label">排除疑似过期</span></label><span class="hint" id="resultCount"></span>
       </section>
-      <section class="providers" id="providers"></section>
-      <section class="recommendations" id="recommendations"></section>
+      <section class="panel table-wrap table-panel" id="price-list">
+        <div class="section-heading"><h2>供应商价格</h2><span>价格记录明细</span></div>
+        <table class="table"><thead><tr><th>供应商</th><th>模型 / 渠道</th><th>分组</th><th>计费</th><th>综合价格</th><th>输入价格</th><th>输出价格</th><th>单次价格</th><th>倍率</th><th>其他</th></tr></thead><tbody id="rows"></tbody></table><div class="empty" id="empty" hidden>没有符合条件的数据</div>
+      </section>
+      </section>
+      <section class="page-view" data-view="providers" hidden>
       <details class="recommendation-settings" id="recommendationSettings">
-        <summary>推荐、供应商与云端配置</summary>
-        <div class="settings-grid">
+        <summary>供应商管理</summary>
+        <div class="settings-panel-body">
+        <section class="provider-management" aria-labelledby="providerManagementTitle">
+          <div class="provider-management-head"><h3 class="settings-title" id="providerManagementTitle">供应商列表</h3><span id="providerManagementSummary"></span><button id="addCloudProvider" type="button">添加供应商</button></div>
+          <div id="cloudProviderStatus" class="cloud-provider-status" role="status" aria-live="polite"></div>
+          <div class="provider-manage-list" id="providerManagementList"></div>
+        </section>
+        <div id="actionStatus" class="action-status" data-state="idle" hidden role="status" aria-live="polite"><div><div class="status-title" id="actionStatusTitle"></div><div class="status-detail" id="actionStatusDetail"></div></div></div>
+        </div>
+      </details>
+      </section>
+      <section class="page-view" data-view="settings" hidden>
+        <section class="panel settings-panel"><div class="section-heading"><h2>发布与版本</h2><span>公开配置仅在保存后生效</span></div>
+          <div class="settings-summary" id="settingsSummary"></div>
+          <div class="settings-grid">
           <section>
             <h3 class="settings-title">推荐模型</h3>
             <div class="setting-toolbar model-toolbar"><input id="modelSettingSearch" type="search" placeholder="搜索模型系列"><div class="model-bulk-actions" role="group" aria-label="批量选择模型"><button type="button" id="selectAllModels">全选</button><button type="button" id="clearModels">清空</button></div><label for="recommendationGroup">分组方式</label><select id="recommendationGroup"><option value="maker">模型厂家</option><option value="mode">计费方式</option><option value="provider">推荐供应商</option></select></div>
@@ -78,25 +106,17 @@
             <div class="setting-toolbar ignore-toolbar"><select id="ignoreProvider"><option value="">选择中转站</option></select><select id="ignoreKind"><option value="series">模型系列</option><option value="group">分组</option></select><input id="ignoreValue" placeholder="输入模型系列或分组"><button id="addIgnore" type="button">添加规则</button></div>
             <div id="ignoreList"></div>
           </section>
-        </div>
-        <section class="provider-management" aria-labelledby="providerManagementTitle">
-          <div class="provider-management-head"><h3 class="settings-title" id="providerManagementTitle">供应商管理</h3><span id="providerManagementSummary"></span><button id="addCloudProvider" type="button">添加供应商</button></div>
-          <div id="cloudProviderStatus" class="cloud-provider-status" role="status" aria-live="polite"></div>
-          <div class="provider-manage-list" id="providerManagementList"></div>
+          </div>
+          <div class="setting-toolbar admin-toolbar"><button id="loadHistory" type="button">加载配置版本历史</button></div>
+          <div id="historyList" class="history-list history-anchor"></div>
+          <div class="setting-toolbar publish-toolbar"><input id="publishNote" placeholder="配置发布备注"><button id="publishSettingsInline" type="button" class="primary">保存并发布</button></div>
         </section>
-        <div id="actionStatus" class="action-status" data-state="idle" hidden role="status" aria-live="polite"><div><div class="status-title" id="actionStatusTitle"></div><div class="status-detail" id="actionStatusDetail"></div></div></div>
-        <div class="setting-toolbar admin-toolbar"><input id="publishNote" placeholder="配置发布备注"><button id="loadHistory" type="button">加载配置版本历史</button></div>
-        <div id="historyList" class="history-list history-anchor"></div>
-      </details>
-      <section class="panel table-wrap table-panel" id="price-list">
-        <div class="section-heading"><h2>供应商价格</h2><span>价格记录明细</span></div>
-        <table class="table"><thead><tr><th>供应商</th><th>模型 / 渠道</th><th>分组</th><th>计费</th><th>综合价格</th><th>输入价格</th><th>输出价格</th><th>单次价格</th><th>倍率</th><th>其他</th></tr></thead><tbody id="rows"></tbody></table><div class="empty" id="empty" hidden>没有符合条件的数据</div>
       </section>
-      <div class="footer" id="footer"></div>
+      <div class="footer" id="footer">价格按各站点实时配置计算，失败采集会保留上次成功数据。</div>
     </div>
   </main>
   <script>
-    const PAGE_VERSION='2.0.1';const $=id=>document.getElementById(id);let all=[];let meta={};let sortKey='composite_price';
+    const PAGE_VERSION='2.1.0';const $=id=>document.getElementById(id);let all=[];let meta={};let sortKey='composite_price';
     const preferenceKey='model-price-collector.recommendations.v1';const syncKey='model-price-collector.public-settings.v1';let preferences=loadPreferences();let recommendationCatalog=[];let publishedVersion=0;let publicSettings=emptyPublicSettings();
     $('pageVersion').textContent=`页面版本 v${PAGE_VERSION}`;
     function emptyPublicSettings(){return{hiddenModels:[],group:'maker',ignoreRules:[],expiredHistory:[],disabledProviders:[],deletedProviders:[]};}
@@ -208,7 +228,15 @@
     $('copyClientLogs').onclick=async()=>{await navigator.clipboard.writeText($('clientLogText').value);addLog('日志已复制');$('clientLogText').value=clientLogs.join('\n');};
     $('clearClientLogs').onclick=()=>{clientLogs.length=0;$('clientLogText').value='';};
     addLog('页面已加载');
-    $('publishSettings').onclick=publishSettings;$('loadHistory').onclick=loadHistory;$('historyNav').onclick=e=>{e.preventDefault();$('recommendationSettings').open=true;loadHistory();setTimeout(()=>$('historyList').scrollIntoView({behavior:'smooth',block:'start'}),0);};
+    $('publishSettings').onclick=publishSettings;$('publishSettingsInline').onclick=publishSettings;$('loadHistory').onclick=loadHistory;
+    function switchView(name){
+      document.querySelectorAll('.page-view').forEach(view=>{view.hidden=view.dataset.view!==name;});
+      document.querySelectorAll('[data-view-link]').forEach(link=>link.classList.toggle('active',link.dataset.viewLink===name));
+      if(name==='providers') $('recommendationSettings').open=true;
+      if(name==='settings') { $('settingsSummary').innerHTML=`<span>公开配置版本 <strong>v${publishedVersion}</strong></span><span>${esc($('syncStatus').textContent)}</span>`; if(!$('historyList').dataset.loaded) { $('historyList').dataset.loaded='true'; loadHistory(); } }
+      window.scrollTo({top:0,behavior:'smooth'});
+    }
+    document.querySelectorAll('[data-view-link]').forEach(link=>link.onclick=event=>{event.preventDefault();switchView(link.dataset.viewLink);});
   </script>
   <script src="cloud-providers.js"></script>
 </body>

@@ -5,27 +5,27 @@ providerDialog.className = 'cloud-dialog';
 providerDialog.innerHTML = `
   <div class="cloud-dialog-header"><h2 id="providerDialogTitle">添加供应商</h2><button type="button" id="closeProviderDialog" aria-label="关闭">关闭</button></div>
   <form class="cloud-form" id="cloudProviderForm">
-    <fieldset id="providerFields"><div class="cloud-form-grid">
+    <fieldset id="providerFields">
+    <section class="cloud-field-section"><h3>基础信息</h3><div class="cloud-form-grid">
       <label>供应商名称<input name="name" required maxlength="100"></label>
       <label>供应商标识<input name="id" required pattern="[a-z0-9][a-z0-9_-]{0,63}" maxlength="64" placeholder="例如 tuoyuan"></label>
       <label>站点类型<select name="type"><option value="sub2api">Sub2API</option><option value="newapi">New API</option></select></label>
       <label>采集周期<select name="interval_minutes"><option value="15">15 分钟</option><option value="60">1 小时</option><option value="360" selected>6 小时</option><option value="1440">每天</option><option value="10080">每周</option></select></label>
       <label class="full">站点地址<input name="base_url" type="url" required placeholder="https://example.com"></label>
+    </div></section>
+    <section class="cloud-field-section"><h3>认证凭据</h3><div class="cloud-form-grid">
       <label>认证方式<select name="auth_mode"><option value="password">账号密码</option><option value="pat">个人访问令牌（PAT）</option><option value="jwt">访问令牌（JWT）</option></select></label>
       <label id="providerEmailLabel">登录邮箱<input name="email" type="email" autocomplete="off"></label>
       <label id="providerUsernameLabel">登录账号<input name="username" autocomplete="off"></label>
       <label data-auth-mode="password">登录密码<input name="password" type="password" autocomplete="new-password" placeholder="编辑时留空保留原值"></label>
       <label data-auth-mode="pat jwt"><span id="providerTokenLabel">访问令牌</span><input name="token" type="password" autocomplete="off" placeholder="不是模型调用 API Key"></label>
-    </div>
-    <details><summary>高级配置</summary><div class="cloud-form-grid">
-      <label data-provider-type="newapi">New API 用户 ID<input name="user_id" placeholder="旧版站点可能需要"></label>
-      <label>Cookie<input name="cookie" type="password" autocomplete="off"></label>
-      <label class="full" data-provider-type="sub2api">渠道接口路径<input name="available_path" value="/api/v1/channels/available?timezone=Asia%2FShanghai"></label>
-      <label class="full" data-provider-type="sub2api">登录来源域名<input name="origin" type="url" placeholder="可选"></label>
-      <label class="full">请求头 JSON<textarea name="headers" placeholder='{"X-User-UI-Request":"1"}'></textarea></label>
-      <label class="check-field" data-provider-type="sub2api"><input name="allow_image" type="checkbox">采集图片计费</label>
-      <label class="check-field"><input name="clear_credentials" type="checkbox">清除已保存凭据</label>
-    </div></details></fieldset>
+      <label class="full">Cookie<input name="cookie" type="password" autocomplete="off" placeholder="通常无需填写"></label>
+      <label class="check-field full"><input name="clear_credentials" type="checkbox">清除已保存凭据</label>
+    </div></section>
+    <details class="cloud-advanced" open><summary>高级设置</summary>
+      <div id="providerAdvancedFields"></div>
+    </details>
+    </fieldset>
     <div id="providerFormStatus" class="cloud-form-status" role="status" aria-live="polite"></div>
     <div class="cloud-form-footer"><button id="testCloudProvider" type="button">测试连接</button><button id="saveCloudProvider" type="submit" class="primary">保存并采集</button></div>
   </form>`;
@@ -34,6 +34,33 @@ document.body.append(providerDialog);
 const form = $('cloudProviderForm');
 const field = name => form.elements.namedItem(name);
 let editedRevision = 0;
+let advancedDraft = { sub2api: { available_path: '/api/v1/channels/available?timezone=Asia%2FShanghai', origin: '', headers: '', allow_image: false },
+  newapi: { user_id: '', headers: '' } };
+let advancedType = null;
+
+function renderAdvancedFields(type) {
+  const target = $('providerAdvancedFields');
+  if (advancedType === 'sub2api' && field('available_path')) {
+    advancedDraft.sub2api = { available_path: field('available_path').value, origin: field('origin')?.value || '',
+      headers: field('headers')?.value || '', allow_image: Boolean(field('allow_image')?.checked) };
+  }
+  if (advancedType === 'newapi' && field('user_id')) {
+    advancedDraft.newapi = { user_id: field('user_id').value, headers: field('headers_newapi')?.value || '' };
+  }
+  const current = advancedDraft[type];
+  target.innerHTML = type === 'sub2api' ? `<section class="cloud-field-section cloud-type-fields" data-provider-type="sub2api"><h3>Sub2API 采集</h3><div class="cloud-form-grid">
+    <label class="full">渠道接口路径<input name="available_path" value="${escAttr(current.available_path)}"></label>
+    <label class="full">登录来源域名<input name="origin" type="url" value="${escAttr(current.origin)}" placeholder="可选"></label>
+    <label class="full">请求头 JSON<textarea name="headers" placeholder='{"X-User-UI-Request":"1"}'>${escText(current.headers)}</textarea></label>
+    <label class="check-field"><input name="allow_image" type="checkbox" ${current.allow_image ? 'checked' : ''}>采集图片计费</label>
+  </div></section>` : `<section class="cloud-field-section cloud-type-fields" data-provider-type="newapi"><h3>New API 采集</h3><div class="cloud-form-grid">
+    <label>用户 ID<input name="user_id" value="${escAttr(current.user_id)}" placeholder="旧版站点可能需要"></label>
+    <label class="full">请求头 JSON<textarea name="headers_newapi" placeholder='{"X-User-UI-Request":"1"}'>${escText(current.headers)}</textarea></label>
+  </div></section>`;
+  advancedType = type;
+}
+function escAttr(value) { return String(value ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function escText(value) { return String(value ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
 
 async function cloudRequest(path, method = 'GET', payload) {
   const response = await fetch(path, {
@@ -57,11 +84,7 @@ function syncType() {
   const allowed = authFields(type).modes;
   for (const option of modeSelect.options) option.hidden = !allowed.includes(option.value);
   if (!allowed.includes(modeSelect.value)) modeSelect.value = 'password';
-  form.querySelectorAll('[data-provider-type]').forEach(label => {
-    const visible = label.dataset.providerType === type;
-    label.hidden = !visible;
-    label.querySelectorAll('input,select,textarea').forEach(input => { input.disabled = !visible; });
-  });
+  renderAdvancedFields(type);
   syncAuthMode();
 }
 function syncAuthMode() {
@@ -82,15 +105,20 @@ function syncAuthMode() {
 function openProviderEditor(id) {
   const provider = cloudProviders.find(item => item.id === id);
   form.reset(); editedRevision = provider?.revision || 0;
+  advancedDraft = { sub2api: { available_path: '/api/v1/channels/available?timezone=Asia%2FShanghai', origin: '', headers: '', allow_image: false },
+    newapi: { user_id: '', headers: '' } };
+  advancedType = null;
   $('providerDialogTitle').textContent = provider ? '编辑供应商' : '添加供应商';
   field('auth_mode').value = 'password';
-  for (const name of ['id', 'name', 'type', 'base_url', 'available_path', 'origin', 'interval_minutes']) {
+  for (const name of ['id', 'name', 'type', 'base_url', 'interval_minutes']) {
     if (provider?.[name] !== undefined) field(name).value = provider[name];
   }
   if (provider) {
     field('auth_mode').value = provider.auth_mode || 'password';
-    field('allow_image').checked = provider.allow_image;
-    field('headers').value = JSON.stringify(provider.headers || {}, null, 2);
+    const headers = JSON.stringify(provider.headers || {}, null, 2);
+    if (provider.type === 'sub2api') advancedDraft.sub2api = { available_path: provider.available_path || advancedDraft.sub2api.available_path,
+      origin: provider.origin || '', headers, allow_image: Boolean(provider.allow_image) };
+    else advancedDraft.newapi = { user_id: provider.user_id || '', headers };
   }
   field('id').readOnly = Boolean(provider);
   $('providerFormStatus').textContent = provider?.has_credentials ? '已保存凭据；留空保留原值。' : '';
@@ -99,13 +127,16 @@ function openProviderEditor(id) {
 function formPayload() {
   const value = Object.fromEntries(new FormData(form));
   let headers = {};
-  try { headers = value.headers?.trim() ? JSON.parse(value.headers) : {}; }
+  const isNewAPI = value.type === 'newapi';
+  const rawHeaders = isNewAPI ? (value.headers_newapi ?? advancedDraft.newapi.headers) : (value.headers ?? advancedDraft.sub2api.headers);
+  try { headers = rawHeaders?.trim() ? JSON.parse(rawHeaders) : {}; }
   catch { throw new Error('请求头必须是有效 JSON'); }
   const credentials = {};
   for (const name of ['email', 'username', 'password', 'token', 'cookie', 'user_id']) credentials[name] = value[name] || '';
   return { id: value.id, name: value.name, type: value.type, base_url: value.base_url,
-    available_path: value.available_path, origin: value.origin, headers, auth_mode: value.auth_mode,
-    interval_minutes: Number(value.interval_minutes), allow_image: value.type === 'sub2api' && field('allow_image').checked,
+    available_path: isNewAPI ? "/api/v1/channels/available?timezone=Asia%2FShanghai" : (value.available_path ?? advancedDraft.sub2api.available_path),
+    origin: isNewAPI ? '' : (value.origin ?? advancedDraft.sub2api.origin), headers, auth_mode: value.auth_mode,
+    interval_minutes: Number(value.interval_minutes), allow_image: !isNewAPI && Boolean(field('allow_image')?.checked ?? advancedDraft.sub2api.allow_image),
     clear_credentials: field('clear_credentials').checked, credentials, expectedRevision: editedRevision };
 }
 async function formAction(save) {
@@ -206,7 +237,7 @@ function showCollectionLogs(id, logs) {
   logsDialog.showModal();
 }
 $('closeCollectionLogs').onclick = () => logsDialog.close();
-$('closeProviderDialog').onclick = () => { providerDialog.close(); form.reset(); };
+$('closeProviderDialog').onclick = () => { if (providerDialog.open) providerDialog.close(); form.reset(); };
 providerDialog.addEventListener('cancel', event => { if ($('providerFields').disabled) event.preventDefault(); });
 providerDialog.addEventListener('close', () => form.reset());
 $('addCloudProvider').onclick = () => openProviderEditor();
@@ -214,10 +245,6 @@ $('testCloudProvider').onclick = () => formAction(false);
 form.onsubmit = event => { event.preventDefault(); void formAction(true); };
 field('type').onchange = syncType;
 field('auth_mode').onchange = syncAuthMode;
-$('providersNav').onclick = event => {
-  event.preventDefault(); $('recommendationSettings').open = true;
-  $('providerManagementTitle').scrollIntoView({ behavior: 'smooth', block: 'start' });
-};
 void refreshCloudProviders().catch(error => {
   cloudStatus('云端供应商读取失败：' + error.message);
   $('providerManagementList').innerHTML = '<button id="retryCloudProviders" type="button">重新读取</button>';
