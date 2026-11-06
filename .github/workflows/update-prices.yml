@@ -1,15 +1,14 @@
-name: Update model prices
+name: Legacy Go collector (manual backup)
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 */6 * * *"
 
 permissions:
   contents: write
 
 jobs:
   collect:
+    if: ${{ false }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
