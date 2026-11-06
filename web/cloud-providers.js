@@ -14,15 +14,15 @@ providerDialog.innerHTML = `
       <label id="providerEmailLabel">登录邮箱<input name="email" type="email" autocomplete="off"></label>
       <label id="providerUsernameLabel">登录账号<input name="username" autocomplete="off"></label>
       <label>登录密码<input name="password" type="password" autocomplete="new-password" placeholder="编辑时留空保留原值"></label>
-      <label>访问令牌<input name="token" type="password" autocomplete="off" placeholder="可选"></label>
+      <label><span id="providerTokenLabel">登录访问令牌（JWT）</span><input name="token" type="password" autocomplete="off" placeholder="可选，不是模型调用 API Key"></label>
     </div>
     <details><summary>高级配置</summary><div class="cloud-form-grid">
-      <label>New API 用户 ID<input name="user_id"></label>
+      <label data-provider-type="newapi">New API 用户 ID<input name="user_id" placeholder="旧版站点可能需要"></label>
       <label>Cookie<input name="cookie" type="password" autocomplete="off"></label>
-      <label class="full">渠道接口路径<input name="available_path" value="/api/v1/channels/available?timezone=Asia%2FShanghai"></label>
-      <label class="full">登录来源域名<input name="origin" type="url" placeholder="可选"></label>
+      <label class="full" data-provider-type="sub2api">渠道接口路径<input name="available_path" value="/api/v1/channels/available?timezone=Asia%2FShanghai"></label>
+      <label class="full" data-provider-type="sub2api">登录来源域名<input name="origin" type="url" placeholder="可选"></label>
       <label class="full">请求头 JSON<textarea name="headers" placeholder='{"X-User-UI-Request":"1"}'></textarea></label>
-      <label class="check-field"><input name="allow_image" type="checkbox">采集图片计费</label>
+      <label class="check-field" data-provider-type="sub2api"><input name="allow_image" type="checkbox">采集图片计费</label>
       <label class="check-field"><input name="clear_credentials" type="checkbox">清除已保存凭据</label>
     </div></details></fieldset>
     <div id="providerFormStatus" class="cloud-form-status" role="status" aria-live="polite"></div>
@@ -46,8 +46,18 @@ async function cloudRequest(path, method = 'GET', payload) {
 
 function cloudStatus(message) { $('cloudProviderStatus').textContent = message; }
 function syncType() {
-  $('providerEmailLabel').hidden = field('type').value !== 'sub2api';
-  $('providerUsernameLabel').hidden = field('type').value !== 'newapi';
+  const type = field('type').value, sub2api = type === 'sub2api';
+  $('providerEmailLabel').hidden = !sub2api;
+  $('providerUsernameLabel').hidden = sub2api;
+  field('email').disabled = !sub2api;
+  field('username').disabled = sub2api;
+  form.querySelectorAll('[data-provider-type]').forEach(label => {
+    const visible = label.dataset.providerType === type;
+    label.hidden = !visible;
+    label.querySelectorAll('input,select,textarea').forEach(input => { input.disabled = !visible; });
+  });
+  $('providerTokenLabel').textContent = sub2api ? '登录访问令牌（JWT）' : '个人访问令牌（PAT）';
+  field('token').placeholder = sub2api ? '可选，不是模型调用 API Key' : '可选，不是 sk- 模型调用密钥';
 }
 function openProviderEditor(id) {
   const provider = cloudProviders.find(item => item.id === id);
@@ -73,7 +83,7 @@ function formPayload() {
   for (const name of ['email', 'username', 'password', 'token', 'cookie', 'user_id']) credentials[name] = value[name] || '';
   return { id: value.id, name: value.name, type: value.type, base_url: value.base_url,
     available_path: value.available_path, origin: value.origin, headers,
-    interval_minutes: Number(value.interval_minutes), allow_image: field('allow_image').checked,
+    interval_minutes: Number(value.interval_minutes), allow_image: value.type === 'sub2api' && field('allow_image').checked,
     clear_credentials: field('clear_credentials').checked, credentials, expectedRevision: editedRevision };
 }
 async function formAction(save) {

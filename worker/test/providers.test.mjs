@@ -118,6 +118,34 @@ test("credential envelopes authenticate ciphertext", async () => {
   await assert.rejects(() => unseal(ciphertext, btoa("11234567890123456789012345678901")));
 });
 
+test("Sub2API JWT directly fetches channel prices without login or HTML", async () => {
+  const calls = [];
+  const items = await collect({ ...config, id: "example" }, { token: "login-jwt" }, async (url, options) => {
+    calls.push(url);
+    assert.equal(options.headers.get("Authorization"), "Bearer login-jwt");
+    return Response.json(channel());
+  });
+  assert.equal(items.length, 1);
+  assert.deepEqual(calls, ["https://example.com/api/v1/channels/available?timezone=Asia%2FShanghai"]);
+});
+
+test("New API PAT directly fetches groups, prices and authoritative models without login", async () => {
+  const calls = [];
+  const items = await collect({ ...config, id: "example", type: "newapi" },
+    { token: "personal-access-token", user_id: "42" }, async (url, options) => {
+      const path = new URL(url).pathname; calls.push(path);
+      assert.equal(options.headers.get("Authorization"), "Bearer personal-access-token");
+      assert.equal(options.headers.get("New-Api-User"), "42");
+      if (path === "/api/user/self/groups") return Response.json({ success: true, data: { vip: { ratio: 0.5 } } });
+      if (path === "/api/pricing") return Response.json({ success: true, data: [{ model_name: "gpt-test", model_ratio: 2, completion_ratio: 1.5 }] });
+      if (path === "/api/user/models") return Response.json({ success: true, data: ["gpt-test"] });
+      assert.fail("unexpected login or HTML request");
+    });
+  assert.equal(items[0].input_price, 2);
+  assert.equal(items[0].output_price, 3);
+  assert.deepEqual(calls, ["/api/user/self/groups", "/api/pricing", "/api/user/models"]);
+});
+
 test("collection persists success, preserves last success on failure, and records logs", async context => {
   const e = env(), credentials = await seal({ token: "private" }, key);
   await e.DB.prepare("INSERT INTO providers (id, config, credentials, updated_at) VALUES (?, ?, ?, ?)")

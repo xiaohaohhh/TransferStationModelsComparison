@@ -42,7 +42,7 @@
         <a href="#overview" class="active">总览</a><a href="#recommendations">推荐模型</a><a href="#providerManagementTitle" id="providersNav">供应商管理</a><a href="#historyList" id="historyNav">配置历史</a>
       </nav>
       <div class="side-footer">
-        <span class="page-version" id="pageVersion">页面版本 v2.0.0</span>
+        <span class="page-version" id="pageVersion">页面版本 v2.0.1</span>
         <span class="cloud-version" id="cloudVersion">公开配置版本：读取中</span>
         <button class="primary" id="publishSettings" type="button">保存并发布</button>
         <div class="sync-status" id="syncStatus" role="status" aria-live="polite">等待云端配置…</div>
@@ -96,7 +96,7 @@
     </div>
   </main>
   <script>
-    const PAGE_VERSION='2.0.0';const $=id=>document.getElementById(id);let all=[];let meta={};let sortKey='composite_price';
+    const PAGE_VERSION='2.0.1';const $=id=>document.getElementById(id);let all=[];let meta={};let sortKey='composite_price';
     const preferenceKey='model-price-collector.recommendations.v1';const syncKey='model-price-collector.public-settings.v1';let preferences=loadPreferences();let recommendationCatalog=[];let publishedVersion=0;let publicSettings=emptyPublicSettings();
     $('pageVersion').textContent=`页面版本 v${PAGE_VERSION}`;
     function emptyPublicSettings(){return{hiddenModels:[],group:'maker',ignoreRules:[],expiredHistory:[],disabledProviders:[],deletedProviders:[]};}
