@@ -71,7 +71,7 @@ const settingsHandler = {
       "access-control-allow-headers": "content-type", "access-control-max-age": "86400", "vary": "Origin" };
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     const url = new URL(request.url);
-    if (url.pathname === "/api/settings" && request.method === "GET") {
+      if (url.pathname === "/api/settings" && request.method === "GET") {
       const value = await env.SETTINGS.get(CONFIG_KEY, "json");
       const { history, ...published } = value || { version: 0, publishedAt: null, note: "", hiddenModels: [],
         group: "maker", ignoreRules: [], disabledProviders: [], deletedProviders: [], expiredHistory: [] };

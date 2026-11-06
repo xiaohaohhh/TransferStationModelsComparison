@@ -1,8 +1,8 @@
 import { collect, applyGovernance } from "./adapters.js";
-import { seal, unseal, mergeCredentials } from "./credentials.js";
+import { seal, unseal, mergeCredentials, authMode } from "./credentials.js";
 import { readSettings, policies } from "./storage.js";
 
-export function validateConfig(value, id) {
+export function validateConfig(value, id, credentials = {}) {
   if (!value || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id || "")) throw new Error("供应商标识仅支持小写字母、数字、下划线和连字符");
   if (!["sub2api", "newapi"].includes(value.type)) throw new Error("请选择 Sub2API 或 New API");
   const url = new URL(value.base_url);
@@ -28,17 +28,38 @@ export function validateConfig(value, id) {
   }
   const name = String(value.name || id).trim();
   if (!name || name.length > 100) throw new Error("供应商名称必须为 1 至 100 字符");
-  return { id, name, type: value.type, base_url: url.origin, available_path: path,
+  const mode = authMode({ type: value.type }, credentials);
+  if (value.type === "sub2api" && mode === "none") throw new Error("Sub2API 尚未配置登录凭据");
+  if (value.type === "newapi" && mode === "none") throw new Error("New API 尚未配置个人访问令牌或账号密码");
+  if (value.type === "newapi" && value.auth_mode && value.auth_mode !== mode) throw new Error("New API 认证方式与已保存凭据不一致");
+  return { id, name, type: value.type, auth_mode: value.type === "newapi" && value.auth_mode ? value.auth_mode : mode,
+    base_url: url.origin, available_path: path,
     allow_image: Boolean(value.allow_image), interval_minutes: interval, headers, origin };
 }
 
 export function safeProvider(row, settings) {
   const config = JSON.parse(row.config), result = JSON.parse(row.result), policy = policies(settings, row.id);
-  return { ...config, revision: row.revision, has_credentials: Boolean(row.credentials),
+  return { ...config, auth_mode: authMode(config, {}), revision: row.revision, has_credentials: Boolean(row.credentials),
     enabled: !policy.disabled, deleted: policy.deleted, status: policy.disabled ? "disabled" : result.status,
     last_attempt: result.fetched_at || null, last_success: result.data_fetched_at || null,
     error: result.error || "", item_count: result.items?.length || 0,
     running: row.lease_until > Date.now(), next_run: row.next_run ? new Date(row.next_run).toISOString() : null };
+}
+
+export async function reconcileAuthModes(env) {
+  const { results } = await env.DB.prepare("SELECT id, config, credentials FROM providers").all();
+  let changed = 0;
+  for (const row of results) {
+    const config = JSON.parse(row.config);
+    if (["password", "pat", "jwt"].includes(config.auth_mode)) continue;
+    const credentials = await unseal(row.credentials, env.CREDENTIALS_KEY);
+    const mode = authMode(config, credentials);
+    if (mode === "none") continue;
+    const update = await env.DB.prepare("UPDATE providers SET config = ?, revision = revision + 1 WHERE id = ? AND config = ?")
+      .bind(JSON.stringify({ ...config, auth_mode: mode }), row.id, row.config).run();
+    changed += Number(update.meta.changes || 0);
+  }
+  return changed;
 }
 
 export async function snapshot(env) {
@@ -66,20 +87,24 @@ export async function collectProvider(env, id, force = false) {
   if (!acquired.meta.changes) throw Object.assign(new Error("供应商正在采集或尚未到采集时间"), { status: 409 });
   const row = await env.DB.prepare("SELECT * FROM providers WHERE id = ?").bind(id).first();
   const config = JSON.parse(row.config), previous = JSON.parse(row.result);
-  const started = new Date(now).toISOString(); let result;
+  const started = new Date(now).toISOString(); let result, refreshed = false;
   try {
     const credentials = await unseal(row.credentials, env.CREDENTIALS_KEY);
-    const items = await collect(config, credentials);
+    const items = await collect(config, credentials, fetch, async updated => {
+      await env.DB.prepare("UPDATE providers SET credentials = ? WHERE id = ? AND revision = ?")
+        .bind(await seal({ ...credentials, ...updated }, env.CREDENTIALS_KEY), id, row.revision).run();
+      refreshed = true;
+    });
     result = { status: "success", fetched_at: started, data_fetched_at: started,
-      items: applyGovernance(items, previous.items || []) };
+      auth_mode: config.auth_mode, items: applyGovernance(items, previous.items || []) };
   } catch (error) {
     result = { ...previous, status: "failed", fetched_at: started, error: error.message,
       data_fetched_at: previous.data_fetched_at || (previous.status === "success" ? previous.fetched_at : null), items: previous.items || [] };
   }
   // A changed provider or an expired lease must never receive a stale result.
   const update = await env.DB.prepare(
-    "UPDATE providers SET result = ?, next_run = ?, lease_until = 0, lease_token = NULL WHERE id = ? AND revision = ? AND lease_token = ?")
-    .bind(JSON.stringify(result), Date.now() + config.interval_minutes * 60000, id, row.revision, lease).run();
+    "UPDATE providers SET result = ?, next_run = ?, lease_until = 0, lease_token = NULL, revision = revision + ? WHERE id = ? AND revision = ? AND lease_token = ?")
+    .bind(JSON.stringify(result), Date.now() + config.interval_minutes * 60000, refreshed ? 1 : 0, id, row.revision, lease).run();
   if (update.meta.changes) {
     await env.DB.batch([
       env.DB.prepare("INSERT INTO collection_logs (provider_id, status, detail, created_at) VALUES (?, ?, ?, ?)")
@@ -115,6 +140,7 @@ export async function providerAPI(request, env, url) {
   const settings = await readSettings(env);
   if (url.pathname === "/api/snapshot" && request.method === "GET") return snapshot(env);
   if (url.pathname === "/api/providers" && request.method === "GET") {
+    await reconcileAuthModes(env);
     const { results } = await env.DB.prepare("SELECT * FROM providers ORDER BY id").all();
     return { providers: results.map(row => safeProvider(row, settings)).filter(row => !row.deleted) };
   }
@@ -131,20 +157,22 @@ export async function providerAPI(request, env, url) {
     return collectProvider(env, id, true);
   }
   if (action === "test" && request.method === "POST") {
-    const input = await json(), config = validateConfig(input, id);
+    const input = await json();
     const previous = row && !input.clear_credentials ? await unseal(row.credentials, env.CREDENTIALS_KEY) : {};
     const credentials = mergeCredentials(previous, input.credentials);
+    const config = validateConfig(input, id, credentials);
     const items = await collect(config, credentials);
-    return { item_count: items.length, sample: items.slice(0, 5).map(item => item.model) };
+    return { item_count: items.length, auth_mode: config.auth_mode, sample: items.slice(0, 5).map(item => item.model) };
   }
   if (!action && request.method === "PUT") {
-    const input = await json(), config = validateConfig(input, id);
+    const input = await json();
     if (!Number.isInteger(input.expectedRevision) || input.expectedRevision !== (row?.revision || 0)) {
       throw Object.assign(new Error("供应商配置已更新，请刷新后重试"), { status: 409 });
     }
     if (policies(settings, id).deleted) throw Object.assign(new Error("该标识已删除，请更换标识或先回滚配置"), { status: 409 });
     const previous = row && !input.clear_credentials ? await unseal(row.credentials, env.CREDENTIALS_KEY) : {};
     const credentials = mergeCredentials(previous, input.credentials);
+    const config = validateConfig(input, id, credentials);
     const encrypted = Object.keys(credentials).length ? await seal(credentials, env.CREDENTIALS_KEY) : null;
     const now = new Date().toISOString(); let update;
     if (row) {

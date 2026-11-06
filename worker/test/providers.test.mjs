@@ -5,7 +5,7 @@ import { database } from "./d1-helper.mjs";
 import { settingsStore } from "../src/storage.js";
 import { seal, unseal } from "../src/credentials.js";
 import { parseSub2API, parseNewAPI, applyGovernance, collect } from "../src/adapters.js";
-import { collectProvider, scheduledCollection } from "../src/providers.js";
+import { collectProvider, scheduledCollection, reconcileAuthModes } from "../src/providers.js";
 
 const key = btoa("01234567890123456789012345678901");
 const config = { name: "Example", type: "sub2api", base_url: "https://example.com", interval_minutes: 360 };
@@ -41,6 +41,26 @@ test("D1 provider CRUD, encrypted credentials, optimistic revision and no secret
   res = await worker.fetch(request("/api/providers/example", "PUT", { ...config, name: "Edited", expectedRevision: 1 }), e);
   assert.equal(res.status, 200);
   assert.equal((await unseal((await e.DB.prepare("SELECT * FROM providers WHERE id = ?").bind("example").first()).credentials, key)).password, "private-password");
+});
+
+test("legacy providers gain auth_mode without exposing credentials or changing them", async () => {
+  const e = env();
+  const cases = [
+    { id: "old-pat", type: "newapi", credentials: { token: "pat-private" }, want: "pat" },
+    { id: "old-password", type: "sub2api", credentials: { email: "user", password: "private" }, want: "password" }
+  ];
+  for (const item of cases) {
+    await e.DB.prepare("INSERT INTO providers (id, config, credentials, updated_at) VALUES (?, ?, ?, ?)")
+      .bind(item.id, JSON.stringify({ ...config, id: item.id, type: item.type }), await seal(item.credentials, key), "now").run();
+  }
+  assert.equal(await reconcileAuthModes(e), 2);
+  for (const item of cases) {
+    const row = await e.DB.prepare("SELECT * FROM providers WHERE id = ?").bind(item.id).first();
+    assert.equal(JSON.parse(row.config).auth_mode, item.want);
+    assert.deepEqual(await unseal(row.credentials, key), item.credentials);
+  }
+  const listed = await (await worker.fetch(request("/api/providers"), e)).text();
+  assert.ok(!listed.includes("private"));
 });
 
 test("D1 settings import legacy once and rejects concurrent writes", async () => {
@@ -144,6 +164,47 @@ test("New API PAT directly fetches groups, prices and authoritative models witho
   assert.equal(items[0].input_price, 2);
   assert.equal(items[0].output_price, 3);
   assert.deepEqual(calls, ["/api/user/self/groups", "/api/pricing", "/api/user/models"]);
+});
+
+test("New API PAT failure never falls back to saved password", async () => {
+  const paths = [];
+  await assert.rejects(() => collect({ ...config, id: "example", type: "newapi", auth_mode: "pat" },
+    { token: "expired-pat", username: "saved-user", password: "saved-password" }, async url => {
+      paths.push(new URL(url).pathname);
+      return new Response("", { status: 401 });
+    }), /令牌已失效/);
+  assert.deepEqual(paths, ["/api/user/self/groups"]);
+});
+
+test("Sub2API refreshes an expired JWT, persists the new pair and avoids password login", async () => {
+  const saved = [];
+  const calls = [];
+  const e = env(), settings = await settingsStore(e);
+  await settings.get();
+  const credentials = await seal({ email: "user@example.com", password: "private", token: "old",
+    refresh_token: "refresh-old", expires_at: Date.now() + 30000 }, key);
+  await e.DB.prepare("INSERT INTO providers (id, config, credentials, updated_at) VALUES (?, ?, ?, ?)")
+    .bind("example", JSON.stringify({ ...config, id: "example", auth_mode: "password" }), credentials, "now").run();
+  const mocked = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    const path = new URL(url).pathname; calls.push(path);
+    if (path === "/api/v1/auth/refresh") {
+      assert.deepEqual(JSON.parse(options.body), { refresh_token: "refresh-old" });
+      return Response.json({ access_token: "new", refresh_token: "refresh-new", expires_in: 3600 });
+    }
+    if (path === "/api/v1/auth/login") assert.fail("must not login when refresh succeeds");
+    assert.equal(options.headers.get("Authorization"), "Bearer new");
+    return Response.json(channel());
+  };
+  try {
+    const result = await collectProvider(e, "example", true);
+    assert.equal(result.status, "success");
+  } finally { globalThis.fetch = mocked; }
+  assert.deepEqual(calls, ["/api/v1/auth/refresh", "/api/v1/channels/available"]);
+  const row = await e.DB.prepare("SELECT * FROM providers WHERE id = ?").bind("example").first();
+  const stored = await unseal(row.credentials, key);
+  assert.equal(stored.token, "new"); assert.equal(stored.refresh_token, "refresh-new");
+  assert.ok(stored.expires_at > Date.now());
 });
 
 test("collection persists success, preserves last success on failure, and records logs", async context => {

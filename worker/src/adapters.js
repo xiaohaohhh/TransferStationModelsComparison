@@ -1,3 +1,5 @@
+import { authMode } from "./credentials.js";
+
 const rounded = value => Math.round(value * 10000) / 10000;
 const modelName = model => String(model.name || model.model || model.id || model.display_name || "").trim();
 const usableNumber = value => typeof value === "number" && Number.isFinite(value) && value >= 0;
@@ -133,8 +135,13 @@ async function readJSON(response) {
   catch { throw new Error("上游响应不是有效 JSON"); }
 }
 
-export async function collect(config, credentials, fetcher = fetch) {
+function authError(status, message) {
+  return Object.assign(new Error(message), { status });
+}
+
+export async function collect(config, credentials, fetcher = fetch, onCredentials = async () => {}) {
   const base = config.base_url.replace(/\/$/, "");
+  const mode = authMode(config, credentials);
   const headers = new Headers({ Accept: "application/json", ...config.headers });
   if (credentials.cookie) headers.set("Cookie", credentials.cookie);
   const request = async (path, body) => {
@@ -160,31 +167,71 @@ export async function collect(config, credentials, fetcher = fetch) {
     return readJSON(response);
   };
   if (config.type === "sub2api") {
-    let token = credentials.token;
-    if (!token) {
-      if (!credentials.email || !credentials.password) throw new Error("尚未配置登录邮箱和密码");
-      headers.set("Origin", config.origin || base);
-      headers.set("Referer", (config.origin || base) + "/login");
-      const login = await request("/api/v1/auth/login", { email: credentials.email, password: credentials.password });
-      token = login.access_token || login.token || login.data?.access_token || login.data?.token;
-      if (!token) throw new Error("Sub2API 登录未返回访问令牌");
+    if (mode === "jwt") {
+      if (!credentials.token) throw authError(401, "Sub2API 尚未配置访问 JWT");
+      headers.set("Authorization", `Bearer ${credentials.token}`);
+      try { return parseSub2API(config.id, await request(config.available_path || "/api/v1/channels/available?timezone=Asia%2FShanghai"), config); }
+      catch (error) {
+        if (/HTTP 401/.test(error.message)) throw authError(401, "Sub2API 访问 JWT 已失效，请更新凭据");
+        throw error;
+      }
+    }
+    if (mode !== "password") throw authError(401, "Sub2API 尚未配置登录凭据");
+    if (!credentials.email || !credentials.password) throw authError(401, "Sub2API 登录邮箱或密码未配置");
+    let token = credentials.token, expiresAt = Number(credentials.expires_at || 0);
+    headers.set("Origin", config.origin || base);
+    headers.set("Referer", (config.origin || base) + "/login");
+    const savePair = async pair => {
+      const access = pair.access_token || pair.token || pair.data?.access_token || pair.data?.token;
+      const refresh = pair.refresh_token || pair.data?.refresh_token;
+      const expires = Number(pair.expires_in || pair.data?.expires_in || 0);
+      if (!access) throw authError(401, "Sub2API 登录未返回访问令牌");
+      const next = { token: access, refresh_token: refresh || credentials.refresh_token || "",
+        expires_at: expires ? Date.now() + expires * 1000 : 0 };
+      Object.assign(credentials, next);
+      token = access;
+      expiresAt = next.expires_at;
+      await onCredentials(next);
+      return access;
+    };
+    const login = async () => {
+      headers.delete("Authorization");
+      return savePair(await request("/api/v1/auth/login", { email: credentials.email, password: credentials.password }));
+    };
+    const refresh = async () => {
+      if (!credentials.refresh_token) return false;
+      headers.delete("Authorization");
+      try { await savePair(await request("/api/v1/auth/refresh", { refresh_token: credentials.refresh_token })); return true; }
+      catch (error) {
+        if (/HTTP (400|401|403)/.test(error.message)) return false;
+        throw error;
+      }
+    };
+    if (!token || (expiresAt && expiresAt <= Date.now() + 60000)) {
+      if (!await refresh()) await login();
     }
     headers.set("Authorization", `Bearer ${token}`);
-    for (const [name, value] of Object.entries(config.headers || {})) headers.set(name, value);
-    const payload = await request(config.available_path || "/api/v1/channels/available?timezone=Asia%2FShanghai");
+    let payload;
+      try { payload = await request(config.available_path || "/api/v1/channels/available?timezone=Asia%2FShanghai"); }
+    catch (error) {
+      if (!/HTTP 401/.test(error.message)) throw error;
+      if (!await refresh()) await login();
+      headers.set("Authorization", `Bearer ${token}`);
+      payload = await request(config.available_path || "/api/v1/channels/available?timezone=Asia%2FShanghai");
+    }
     return parseSub2API(config.id, payload, config);
   }
-  const authenticated = Boolean(credentials.token || credentials.username || credentials.password);
+  if (mode === "pat" && !credentials.token) throw authError(401, "New API 个人访问令牌未配置");
+  if (mode === "password" && (!credentials.username || !credentials.password)) throw authError(401, "New API 登录账号或密码未配置");
+  if (!["pat", "password"].includes(mode)) throw authError(401, "New API 尚未配置认证凭据");
   let token = credentials.token, userID = credentials.user_id;
   const login = async () => {
-    if (!credentials.username || !credentials.password) throw new Error("New API 登录账号或密码未配置");
     const payload = await request("/api/user/login", { username: credentials.username, password: credentials.password });
     if (!payload.success) throw new Error("New API 登录失败");
     token = payload.data?.access_token || payload.data?.token; userID ||= String(payload.data?.user?.id || "");
     if (!token) throw new Error("New API 登录未返回访问令牌");
   };
   const fetchAuthenticated = async () => {
-    if (!token) await login();
     headers.set("Authorization", `Bearer ${token}`);
     if (userID) headers.set("New-Api-User", userID);
     const groups = await request("/api/user/self/groups");
@@ -193,15 +240,12 @@ export async function collect(config, credentials, fetcher = fetch) {
     if (!groups.success || !models.success) throw new Error("New API 分组或模型接口返回失败");
     return parseNewAPI(config.id, pricing, groups.data, models.data);
   };
-  if (authenticated) {
-    try { return await fetchAuthenticated(); }
-    catch (error) {
-      if (!credentials.token || !credentials.username || !credentials.password || !/HTTP (401|403)/.test(error.message)) throw error;
-      headers.delete("Authorization"); await login(); return fetchAuthenticated();
-    }
+  try {
+    if (mode === "password") { token = ""; await login(); }
+    return await fetchAuthenticated();
+  } catch (error) {
+    if (!/HTTP (401|403)/.test(error.message)) throw error;
+    if (mode === "pat") throw authError(401, "New API 个人访问令牌已失效或权限不足，请更新令牌");
+    throw authError(401, "New API 账号密码认证失败，请检查账号或权限");
   }
-  const pricing = await request("/api/pricing");
-  const groups = Object.fromEntries(Object.entries(pricing.group_ratio || {}).map(([name, ratio]) => [name, { ratio }]));
-  if (!Object.keys(groups).length) throw new Error("New API 公共定价未返回分组倍率");
-  return parseNewAPI(config.id, pricing, groups);
 }

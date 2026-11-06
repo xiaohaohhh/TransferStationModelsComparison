@@ -1,4 +1,4 @@
-const fields = ["email", "password", "token", "user_id", "username", "cookie"];
+const fields = ["email", "password", "token", "user_id", "username", "cookie", "refresh_token", "expires_at"];
 
 export async function seal(value, secret) {
   if (!secret) throw new Error("凭据加密密钥尚未配置");
@@ -26,4 +26,17 @@ export function mergeCredentials(previous, incoming = {}) {
     if (incoming[field]) value[field] = incoming[field];
   }
   return value;
+}
+
+export function authMode(config, credentials) {
+  if (["password", "pat", "jwt"].includes(config.auth_mode)) return config.auth_mode;
+  if (config.type === "sub2api") {
+    if (credentials.email && credentials.password) return "password";
+    return credentials.token ? "jwt" : "none";
+  }
+  if (config.type === "newapi") {
+    if (credentials.token) return "pat";
+    return credentials.username && credentials.password ? "password" : "none";
+  }
+  return "none";
 }

@@ -11,10 +11,11 @@ providerDialog.innerHTML = `
       <label>站点类型<select name="type"><option value="sub2api">Sub2API</option><option value="newapi">New API</option></select></label>
       <label>采集周期<select name="interval_minutes"><option value="15">15 分钟</option><option value="60">1 小时</option><option value="360" selected>6 小时</option><option value="1440">每天</option><option value="10080">每周</option></select></label>
       <label class="full">站点地址<input name="base_url" type="url" required placeholder="https://example.com"></label>
+      <label>认证方式<select name="auth_mode"><option value="password">账号密码</option><option value="pat">个人访问令牌（PAT）</option><option value="jwt">访问令牌（JWT）</option></select></label>
       <label id="providerEmailLabel">登录邮箱<input name="email" type="email" autocomplete="off"></label>
       <label id="providerUsernameLabel">登录账号<input name="username" autocomplete="off"></label>
-      <label>登录密码<input name="password" type="password" autocomplete="new-password" placeholder="编辑时留空保留原值"></label>
-      <label><span id="providerTokenLabel">登录访问令牌（JWT）</span><input name="token" type="password" autocomplete="off" placeholder="可选，不是模型调用 API Key"></label>
+      <label data-auth-mode="password">登录密码<input name="password" type="password" autocomplete="new-password" placeholder="编辑时留空保留原值"></label>
+      <label data-auth-mode="pat jwt"><span id="providerTokenLabel">访问令牌</span><input name="token" type="password" autocomplete="off" placeholder="不是模型调用 API Key"></label>
     </div>
     <details><summary>高级配置</summary><div class="cloud-form-grid">
       <label data-provider-type="newapi">New API 用户 ID<input name="user_id" placeholder="旧版站点可能需要"></label>
@@ -45,28 +46,49 @@ async function cloudRequest(path, method = 'GET', payload) {
 }
 
 function cloudStatus(message) { $('cloudProviderStatus').textContent = message; }
+function authFields(type, suggested = 'password') {
+  const modes = type === 'sub2api' ? ['password', 'jwt'] : ['password', 'pat'];
+  return { modes, mode: modes.includes(suggested) ? suggested : 'password',
+    email: type === 'sub2api', username: type === 'newapi' };
+}
 function syncType() {
   const type = field('type').value, sub2api = type === 'sub2api';
-  $('providerEmailLabel').hidden = !sub2api;
-  $('providerUsernameLabel').hidden = sub2api;
-  field('email').disabled = !sub2api;
-  field('username').disabled = sub2api;
+  const modeSelect = field('auth_mode');
+  const allowed = authFields(type).modes;
+  for (const option of modeSelect.options) option.hidden = !allowed.includes(option.value);
+  if (!allowed.includes(modeSelect.value)) modeSelect.value = 'password';
   form.querySelectorAll('[data-provider-type]').forEach(label => {
     const visible = label.dataset.providerType === type;
     label.hidden = !visible;
     label.querySelectorAll('input,select,textarea').forEach(input => { input.disabled = !visible; });
   });
-  $('providerTokenLabel').textContent = sub2api ? '登录访问令牌（JWT）' : '个人访问令牌（PAT）';
-  field('token').placeholder = sub2api ? '可选，不是模型调用 API Key' : '可选，不是 sk- 模型调用密钥';
+  syncAuthMode();
+}
+function syncAuthMode() {
+  const mode = field('auth_mode').value;
+  form.querySelectorAll('[data-auth-mode]').forEach(label => {
+    const visible = label.dataset.authMode.split(' ').includes(mode);
+    label.hidden = !visible;
+    label.querySelectorAll('input,select,textarea').forEach(input => { input.disabled = !visible; });
+  });
+  const password = mode === 'password';
+  $('providerEmailLabel').hidden = field('type').value !== 'sub2api' || !password;
+  $('providerUsernameLabel').hidden = field('type').value !== 'newapi' || !password;
+  field('email').disabled = field('type').value !== 'sub2api' || !password;
+  field('username').disabled = field('type').value !== 'newapi' || !password;
+  $('providerTokenLabel').textContent = mode === 'pat' ? '个人访问令牌（PAT）' : '登录访问令牌（JWT）';
+  field('token').placeholder = mode === 'pat' ? '不是 sk- 模型调用密钥' : '不是模型调用 API Key';
 }
 function openProviderEditor(id) {
   const provider = cloudProviders.find(item => item.id === id);
   form.reset(); editedRevision = provider?.revision || 0;
   $('providerDialogTitle').textContent = provider ? '编辑供应商' : '添加供应商';
+  field('auth_mode').value = 'password';
   for (const name of ['id', 'name', 'type', 'base_url', 'available_path', 'origin', 'interval_minutes']) {
     if (provider?.[name] !== undefined) field(name).value = provider[name];
   }
   if (provider) {
+    field('auth_mode').value = provider.auth_mode || 'password';
     field('allow_image').checked = provider.allow_image;
     field('headers').value = JSON.stringify(provider.headers || {}, null, 2);
   }
@@ -82,7 +104,7 @@ function formPayload() {
   const credentials = {};
   for (const name of ['email', 'username', 'password', 'token', 'cookie', 'user_id']) credentials[name] = value[name] || '';
   return { id: value.id, name: value.name, type: value.type, base_url: value.base_url,
-    available_path: value.available_path, origin: value.origin, headers,
+    available_path: value.available_path, origin: value.origin, headers, auth_mode: value.auth_mode,
     interval_minutes: Number(value.interval_minutes), allow_image: value.type === 'sub2api' && field('allow_image').checked,
     clear_credentials: field('clear_credentials').checked, credentials, expectedRevision: editedRevision };
 }
@@ -139,6 +161,7 @@ renderProviderManagement = function() {
       <span>${provider.item_count} 条 · 每 ${provider.interval_minutes} 分钟</span>
       <span>上次成功：${provider.last_success ? esc(formatBeijingTime(provider.last_success)) : '尚无'}</span>
       ${provider.has_credentials ? '' : '<span>未保存凭据</span>'}
+      <span>认证：${esc(provider.auth_mode === 'pat' ? 'PAT' : provider.auth_mode === 'jwt' ? 'JWT' : provider.auth_mode === 'password' ? '账号密码' : '未配置')}</span>
       ${provider.running ? '<span>采集中</span>' : ''}
       ${provider.error ? `<span class="cloud-error">${esc(provider.error)}${provider.last_success ? '；保留上次成功价格' : ''}</span>` : ''}</div></div>
       <div class="provider-manage-actions">
@@ -190,6 +213,7 @@ $('addCloudProvider').onclick = () => openProviderEditor();
 $('testCloudProvider').onclick = () => formAction(false);
 form.onsubmit = event => { event.preventDefault(); void formAction(true); };
 field('type').onchange = syncType;
+field('auth_mode').onchange = syncAuthMode;
 $('providersNav').onclick = event => {
   event.preventDefault(); $('recommendationSettings').open = true;
   $('providerManagementTitle').scrollIntoView({ behavior: 'smooth', block: 'start' });
