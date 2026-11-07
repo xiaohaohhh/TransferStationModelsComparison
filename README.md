@@ -16,6 +16,29 @@
   不要轮换或删除该密钥，除非先解密迁移现有凭据。
 - 原有 Go 采集器保留为本地备用工具，GitHub 定时采集工作流已停用。
 
+## 公开比价接口
+
+`GET /api/cheapest` 按已发布配置返回当前最便宜的供应商报价，只读且无需鉴权。
+默认按精确模型名分组，价格取 `input_price + output_price`（token）或
+`per_request_price`（按次/图片）；不同计费方式分开比较。
+
+```text
+GET /api/cheapest                              全部模型的最低价，默认前 100 条
+GET /api/cheapest?model=claude-fable-5         指定模型（忽略大小写与空格差异）
+GET /api/cheapest?q=claude                     按模型名、系列或厂家包含匹配
+GET /api/cheapest?aggregate=1                  按“厂家 | 计费方式 | 系列”聚合
+GET /api/cheapest?billing_mode=per_request     切换计费方式：token、per_request、image
+GET /api/cheapest?limit=20&offset=0            分页，limit 最大 500
+GET /api/cheapest?include_expired=1            包含疑似过期报价
+GET /api/cheapest?include_ignored=1            包含手动忽略的报价
+```
+
+默认排除已禁用/删除的供应商和 `ignored`、`suspected_expired` 报价；聚合模式还会
+应用页面的推荐忽略规则。单条记录包含 `price`、`price_basis`、原始计费字段、
+`data_fetched_at`、`stale` 和 `provider_status`。同一最低价有多个供应商时，
+`candidates` 给出全部并列记录；聚合结果额外包含 `series`、`maker` 和 `models`。
+响应缓存 60 秒。
+
 ```powershell
 cd worker
 npm test

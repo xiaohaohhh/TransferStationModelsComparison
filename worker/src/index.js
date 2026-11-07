@@ -1,5 +1,6 @@
 import { settingsStore } from "./storage.js";
 import { providerAPI, scheduledCollection } from "./providers.js";
+import { cheapest } from "./cheapest.js";
 
 const CONFIG_KEY = "published";
 const ALLOWED_ORIGINS = new Set([
@@ -7,10 +8,10 @@ const ALLOWED_ORIGINS = new Set([
   "https://transfer-station-models-comparison.pages.dev"
 ]);
 
-function response(body, status, origin) {
+function response(body, status, origin, cache = "no-store") {
   return new Response(JSON.stringify(body), { status, headers: {
     "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
+    "cache-control": cache,
     "access-control-allow-origin": origin,
     "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
     "access-control-allow-headers": "content-type",
@@ -141,6 +142,10 @@ export default {
     if (!allowed) return new Response("Forbidden", { status: 403 });
     if (request.method === "OPTIONS") return response({}, 200, origin);
     try {
+      if (url.pathname === "/api/cheapest" && request.method === "GET") {
+        const result = await cheapest(env, url);
+        return response(result, 200, origin, "public, max-age=60, s-maxage=60");
+      }
       if (url.pathname.startsWith("/api/providers") || url.pathname === "/api/snapshot") {
         const result = await providerAPI(request, env, url);
         return response(result || { error: "not found" }, result === undefined ? 404 : 200, origin);
