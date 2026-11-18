@@ -20,13 +20,21 @@ type newAPIEnvelope struct {
 }
 
 type newAPIModelPricing struct {
-	ModelName    string   `json:"model_name"`
-	EnableGroups []string `json:"enable_group"`
-	ModelRatio   float64  `json:"model_ratio"`
-	Completion   float64  `json:"completion_ratio"`
-	ModelPrice   float64  `json:"model_price"`
-	QuotaType    int      `json:"quota_type"`
-	Description  string   `json:"description"`
+	ModelName     string   `json:"model_name"`
+	EnableGroups  []string `json:"enable_groups"`
+	EnableGroup   []string `json:"enable_group"`
+	ModelRatio    float64  `json:"model_ratio"`
+	Completion    float64  `json:"completion_ratio"`
+	ModelPrice    float64  `json:"model_price"`
+	QuotaType     int      `json:"quota_type"`
+	Description   string   `json:"description"`
+}
+
+func (m newAPIModelPricing) groups() []string {
+	if m.EnableGroups != nil {
+		return m.EnableGroups
+	}
+	return m.EnableGroup
 }
 
 type newAPIGroup struct {
@@ -303,7 +311,7 @@ func parseNewAPIItemsFromPricing(groupsBody, pricingBody, modelsBody []byte) ([]
 			continue
 		}
 		for groupName, group := range groupMap {
-			if len(model.EnableGroups) > 0 && !containsString(model.EnableGroups, groupName) {
+			if !containsString(model.groups(), groupName) && !containsString(model.groups(), "all") {
 				continue
 			}
 			rate, ok := numberValue(group.Ratio)

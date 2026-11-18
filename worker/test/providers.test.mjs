@@ -5,7 +5,7 @@ import { database } from "./d1-helper.mjs";
 import { settingsStore } from "../src/storage.js";
 import { seal, unseal } from "../src/credentials.js";
 import { parseSub2API, parseNewAPI, applyGovernance, collect } from "../src/adapters.js";
-import { collectProvider, scheduledCollection, reconcileAuthModes } from "../src/providers.js";
+import { collectProvider, scheduledCollection, reconcileAuthModes, mergeProviderLogs } from "../src/providers.js";
 
 const key = btoa("01234567890123456789012345678901");
 const config = { name: "Example", type: "sub2api", base_url: "https://example.com", interval_minutes: 360 };
@@ -94,18 +94,191 @@ test("snapshots exclude deleted and disabled prices without losing stored data",
 test("Sub2API preserves rates, filters channels and validates prices", () => {
   assert.equal(parseSub2API("example", channel())[0].input_price, 0.5);
   assert.equal(parseSub2API("example", channel())[0].output_price, 1);
+  const numericStrings = channel();
+  numericStrings.data[0].platforms[0].groups[0].supported_models[0].pricing = {
+    billing_mode: "token", input_price: "0.000001", output_price: "0.000002"
+  };
+  let item = parseSub2API("example", numericStrings)[0];
+  assert.equal(item.input_price, 0.5);
+  assert.equal(item.output_price, 1);
+  assert.equal(item.rate_multiplier, 0.5);
+  assert.equal(item.base_rate_multiplier, 2);
+  assert.equal(item.user_rate_multiplier, 0.5);
+  const zeroPrice = channel();
+  zeroPrice.data[0].platforms[0].groups[0].supported_models[0].pricing = {
+    billing_mode: "token", input_price: "0", output_price: "0"
+  };
+  item = parseSub2API("example", zeroPrice)[0];
+  assert.equal(item.input_price, 0);
+  assert.equal(item.output_price, 0);
+  const stringRatios = channel();
+  Object.assign(stringRatios.data[0].platforms[0].groups[0], {
+    rate_multiplier: "0", user_rate_multiplier: "0"
+  });
+  item = parseSub2API("example", stringRatios)[0];
+  assert.equal(item.rate_multiplier, 0);
+  assert.equal(item.base_rate_multiplier, 0);
+  assert.equal(item.user_rate_multiplier, 0);
+  assert.equal(item.input_price, 0);
   const payload = channel(); payload.data[0].status = "inactive";
   assert.equal(parseSub2API("example", payload).length, 0);
   assert.throws(() => parseSub2API("example", { code: 0, data: {} }));
   assert.throws(() => parseSub2API("example", channel(-1)));
 });
 
+test("Sub2API skips unpriced models instead of failing the whole provider", async context => {
+  const messages = [];
+  context.mock.method(console, "debug", value => messages.push(JSON.parse(value)));
+  const payload = channel();
+  payload.data[0].platforms[0].groups[0].supported_models.unshift({
+    name: "gemini-3-flash-agent",
+    pricing: { billing_mode: "token", input_price: null, output_price: null }
+  });
+  const items = parseSub2API("example", payload, {}, new Date(), "trace-unpriced");
+  assert.equal(items.length, 1);
+  assert.equal(items[0].model, "gpt-test");
+  const skipped = messages.find(event => event.event === "price_skipped");
+  assert.equal(skipped.reason, "missing_token_price");
+  assert.equal(skipped.model, "gemini-3-flash-agent");
+  assert.equal(skipped.group, "vip");
+  assert.equal(skipped.input_price_type, "null");
+  assert.equal(skipped.output_price_type, "null");
+});
+
+test("Sub2API still rejects malformed token prices that are present", () => {
+  const malformed = channel();
+  malformed.data[0].platforms[0].groups[0].supported_models[0].pricing = {
+    billing_mode: "token", input_price: "not-a-number", output_price: 0.000002
+  };
+  assert.throws(() => parseSub2API("example", malformed), /Token 价格无效/);
+});
+
+test("Sub2API emits staged debug logs without credentials or prices", async context => {
+  const messages = [];
+  for (const level of ["debug", "info", "warn", "error"]) {
+    context.mock.method(console, level, value => messages.push(JSON.parse(value)));
+  }
+  const payload = channel();
+  payload.data[0].platforms[0].groups[0].supported_models[0].pricing = {
+    billing_mode: "token", input_price: "not-a-number", output_price: 0.000002
+  };
+  await assert.rejects(() => collect(
+    { ...config, id: "example", auth_mode: "password" },
+    { email: "private-user@example.com", password: "private-password" },
+    async url => url.endsWith("/login")
+      ? Response.json({ access_token: "private-token" })
+      : Response.json(payload)
+  ), /Token 价格无效/);
+
+  const debug = messages.filter(entry => entry.level === "debug");
+  assert.equal(debug.length, 3);
+  assert.deepEqual(debug.map(entry => entry.event),
+    ["collection_started", "login_response", "price_validation_failed"]);
+  assert.equal(debug[0].trace_id, debug[1].trace_id);
+  assert.equal(debug[1].trace_id, debug[2].trace_id);
+  assert.ok(debug.every(entry => entry.provider === "example"));
+  assert.equal(debug[1].token_received, true);
+  assert.equal(debug[2].billing_mode, "token");
+  assert.equal(debug[2].input_price_type, "string");
+  assert.equal(debug[2].output_price_type, "number");
+  const output = JSON.stringify(messages);
+  assert.ok(!output.includes("private-user@example.com"));
+  assert.ok(!output.includes("private-password"));
+  assert.ok(!output.includes("private-token"));
+});
+
+test("provider logs group diagnostics by trace without hiding collection results", () => {
+  const runs = [
+    { status: "failed", created_at: "2026-11-16T00:00:02Z", detail: JSON.stringify({ kind: "run", message: "价格无效", trace_id: "trace-new" }) },
+    { status: "success", created_at: "2026-11-16T00:00:01Z", detail: JSON.stringify({ kind: "run", message: "2 条价格", trace_id: "trace-old" }) },
+    { status: "failed", created_at: "2026-11-15T00:00:00Z", detail: "legacy plain text" }
+  ];
+  const diagnostics = [
+    { status: "debug", created_at: "2026-11-16T00:00:02Z", detail: JSON.stringify({ kind: "debug", trace_id: "trace-new", debug: JSON.stringify({ events: [{ event: "collection_started" }] }) }) },
+    { status: "debug", created_at: "2026-11-16T00:00:02Z", detail: JSON.stringify({ kind: "debug", trace_id: "trace-new", debug: JSON.stringify({ events: [{ event: "price_validation_failed" }] }) }) }
+  ];
+  const merged = mergeProviderLogs(runs, diagnostics);
+  const logs = merged.slice(0, 2).map(log => ({ ...log, detail: JSON.parse(log.detail) }));
+  assert.equal(logs.length, 2);
+  const packet = JSON.parse(logs[0].detail.debug);
+  assert.deepEqual(packet.events.map(event => event.event), ["collection_started", "price_validation_failed"]);
+  assert.deepEqual(JSON.parse(logs[1].detail.debug).events, []);
+  assert.equal(merged[2].detail, "legacy plain text");
+});
+
+test("provider test API returns trace diagnostics when login succeeds but price parsing fails", async context => {
+  context.mock.method(globalThis, "fetch", async url => new URL(url).pathname === "/api/v1/auth/login"
+    ? Response.json({ access_token: "private-token" })
+    : Response.json({ code: 0, data: [{ status: "active", platforms: [{ platform: "openai", groups: [{
+      name: "vip", rate_multiplier: 1, supported_models: [{ name: "gpt-test",
+        pricing: { billing_mode: "token", input_price: "invalid", output_price: 1e-6 } }]
+    }] }] }] }));
+  const e = env();
+  const res = await worker.fetch(request("/api/providers/example/test", "POST", {
+    ...config, auth_mode: "password", expectedRevision: 0,
+    credentials: { email: "user@example.com", password: "private-password" }
+  }), e);
+  assert.equal(res.status, 400);
+  const body = await res.json();
+  assert.match(body.error, /Token 价格无效/);
+  assert.ok(body.diagnostics.trace_id);
+  assert.deepEqual(body.diagnostics.debug.map(event => event.event),
+    ["collection_started", "login_response", "price_validation_failed"]);
+  const output = JSON.stringify(body);
+  assert.ok(!output.includes("private-password"));
+  assert.ok(!output.includes("private-token"));
+});
+
 test("New API enforces authoritative empty model lists and per-request pricing", () => {
-  const pricing = { success: true, data: [{ model_name: "model", model_ratio: 2, completion_ratio: 1.5 }] };
+  const pricing = { success: true, data: [{
+    model_name: "model", model_ratio: 2, completion_ratio: 1.5, enable_groups: ["vip"]
+  }] };
   assert.equal(parseNewAPI("example", pricing, { vip: { ratio: 0.5 } }, []).length, 0);
   const item = parseNewAPI("example", pricing, { vip: { ratio: 0.5 } }, ["model"])[0];
   assert.equal(item.input_price, 2); assert.equal(item.output_price, 3);
   assert.equal(item.provider, "example");
+});
+
+test("New API uses plural model group declarations", () => {
+  const pricing = { success: true, data: [
+    { model_name: "qwen3.8-flash", model_ratio: 0.5, completion_ratio: 1, enable_groups: ["qwen"] },
+    { model_name: "qwen3.8-max", model_ratio: 4, completion_ratio: 1, enable_groups: [] }
+  ] };
+  const groups = { qwen: { ratio: 0.5 }, codex: { ratio: 1 } };
+  const expected = [{ model: "qwen3.8-flash", group: "qwen" }];
+
+  assert.deepEqual(parseNewAPI("example", pricing, groups).map(({ model, group }) => ({ model, group })), expected);
+  delete pricing.data[1].enable_groups;
+  assert.deepEqual(parseNewAPI("example", pricing, groups).map(({ model, group }) => ({ model, group })), expected);
+  pricing.data[1].enable_groups = null;
+  assert.throws(() => parseNewAPI("example", pricing, groups), /New API 模型分组关系无效/);
+});
+
+test("New API supports legacy singular model group declarations", () => {
+  const pricing = { success: true, data: [
+    { model_name: "qwen3.8-flash", model_ratio: 0.5, completion_ratio: 1, enable_group: ["qwen"] },
+  ] };
+  const groups = { qwen: { ratio: 0.5 }, codex: { ratio: 1 } };
+
+  assert.deepEqual(parseNewAPI("example", pricing, groups).map(({ model, group }) => ({ model, group })),
+    [{ model: "qwen3.8-flash", group: "qwen" }]);
+});
+
+test("New API treats all as a wildcard and rejects malformed group declarations", () => {
+  const pricing = { success: true, data: [
+    { model_name: "qwen3.8-flash", model_ratio: 0.5, completion_ratio: 1, enable_groups: ["all"] },
+    { model_name: "qwen3.8-max", model_ratio: 4, completion_ratio: 1, enable_groups: [] }
+  ] };
+  const groups = { qwen: { ratio: 0.5 }, codex: { ratio: 1 } };
+
+  assert.deepEqual(parseNewAPI("example", pricing, groups).map(({ model, group }) => `${model}:${group}`).sort(),
+    ["qwen3.8-flash:codex", "qwen3.8-flash:qwen"]);
+  pricing.data[0].enable_group = ["qwen"];
+  pricing.data[0].enable_groups = "qwen";
+  assert.throws(() => parseNewAPI("example", pricing, groups), /New API 模型分组关系无效/);
+  delete pricing.data[0].enable_groups;
+  pricing.data[0].enable_group = "qwen";
+  assert.throws(() => parseNewAPI("example", pricing, groups), /New API 模型分组关系无效/);
 });
 
 test("missing models only expire after three successful lists", () => {
@@ -117,6 +290,17 @@ test("missing models only expire after three successful lists", () => {
   const restored = applyGovernance([{ model: "gpt-test", group: "vip" }], items);
   assert.equal(restored[0].suspected_expired, false);
   assert.equal(restored[0].missing_successes, 0);
+});
+
+test("expired group relations are hidden immediately after the same series is re-collected", () => {
+  const previous = [
+    { model: "qwen3.8-flash", group: "codex" },
+    { model: "qwen3.8-flash", group: "qwen" }
+  ];
+  const items = applyGovernance([{ model: "qwen3.8-flash", group: "qwen" }], previous);
+  const byGroup = Object.fromEntries(items.map(item => [item.group, item]));
+  assert.equal(byGroup.qwen.suspected_expired, false);
+  assert.equal(byGroup.codex.suspected_expired, true);
 });
 
 test("adapter logs in with nested tokens and omits upstream error text", async () => {
@@ -157,7 +341,9 @@ test("New API PAT directly fetches groups, prices and authoritative models witho
       assert.equal(options.headers.get("Authorization"), "Bearer personal-access-token");
       assert.equal(options.headers.get("New-Api-User"), "42");
       if (path === "/api/user/self/groups") return Response.json({ success: true, data: { vip: { ratio: 0.5 } } });
-      if (path === "/api/pricing") return Response.json({ success: true, data: [{ model_name: "gpt-test", model_ratio: 2, completion_ratio: 1.5 }] });
+      if (path === "/api/pricing") return Response.json({ success: true, data: [{
+        model_name: "gpt-test", model_ratio: 2, completion_ratio: 1.5, enable_groups: ["vip"]
+      }] });
       if (path === "/api/user/models") return Response.json({ success: true, data: ["gpt-test"] });
       assert.fail("unexpected login or HTML request");
     });
@@ -223,7 +409,12 @@ test("collection persists success, preserves last success on failure, and record
   assert.equal(after.data_fetched_at, before.data_fetched_at);
   assert.deepEqual(after.items, before.items);
   assert.equal(row.lease_until, 0);
-  assert.equal((await e.DB.prepare("SELECT * FROM collection_logs").all()).results.length, 2);
+  const logs = (await e.DB.prepare("SELECT * FROM collection_logs").all()).results.map(row => ({
+    status: row.status, detail: JSON.parse(row.detail) }));
+  const results = logs.filter(log => log.detail.kind === "run");
+  assert.equal(results.length, 2);
+  assert.deepEqual(results.map(log => log.status).sort(), ["failed", "success"]);
+  assert.ok(logs.filter(log => log.detail.kind === "debug").length >= 2);
 });
 
 test("scheduler ignores disabled suppliers and claims due active suppliers", async context => {

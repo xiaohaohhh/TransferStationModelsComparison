@@ -190,6 +190,80 @@ func TestParseNewAPIItemsFiltersDeletedModels(t *testing.T) {
 	}
 }
 
+func TestParseNewAPIItemsDoesNotAssignUnscopedModelsToEveryGroup(t *testing.T) {
+	groupsBody := []byte(`{"success":true,"data":{"vip":{"ratio":1},"qwen":{"ratio":0.5}}}`)
+	pricingBody := []byte(`{
+		"success": true,
+		"data": [
+			{"model_name":"qwen3.8-flash","model_ratio":2,"enable_group":[]},
+			{"model_name":"qwen3.8-max","model_ratio":3,"enable_group":["qwen"]}
+		],
+		"group_ratio": {"vip": 1, "qwen": 0.5}
+	}`)
+
+	items, err := parseNewAPIItems(groupsBody, pricingBody, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Model != "qwen3.8-max" || items[0].Group != "qwen" {
+		t.Fatalf("got %#v, want only the model explicitly scoped to qwen", items)
+	}
+}
+
+func TestParseNewAPIItemsUsesPluralEnableGroups(t *testing.T) {
+	groupsBody := []byte(`{"success":true,"data":{"qwen":{"ratio":0.5},"codex":{"ratio":1}}}`)
+	pricingBody := []byte(`{
+		"success": true,
+		"data": [
+			{"model_name":"qwen3.8-flash","model_ratio":2,"enable_groups":["qwen"]}
+		]
+	}`)
+
+	items, err := parseNewAPIItems(groupsBody, pricingBody, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Model != "qwen3.8-flash" || items[0].Group != "qwen" {
+		t.Fatalf("got %#v, want qwen3.8-flash only in qwen", items)
+	}
+}
+
+func TestParseNewAPIItemsHonorsExplicitAllGroup(t *testing.T) {
+	groupsBody := []byte(`{"success":true,"data":{"qwen":{"ratio":0.5},"codex":{"ratio":1}}}`)
+	pricingBody := []byte(`{
+		"success": true,
+		"data": [
+			{"model_name":"all-model","model_ratio":2,"enable_groups":["all"]}
+		]
+	}`)
+
+	items, err := parseNewAPIItems(groupsBody, pricingBody, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups := make(map[string]bool, len(items))
+	for _, item := range items {
+		groups[item.Group] = true
+	}
+	if len(groups) != 2 || !groups["qwen"] || !groups["codex"] {
+		t.Fatalf("got %#v, want all-model in qwen and codex", items)
+	}
+}
+
+func TestParseNewAPIItemsRejectsMalformedGroupRelationship(t *testing.T) {
+	groupsBody := []byte(`{"success":true,"data":{"qwen":{"ratio":0.5}}}`)
+	pricingBody := []byte(`{
+		"success": true,
+		"data": [
+			{"model_name":"qwen3.8-flash","model_ratio":2,"enable_groups":"qwen"}
+		]
+	}`)
+
+	if _, err := parseNewAPIItems(groupsBody, pricingBody, nil); err == nil {
+		t.Fatal("expected malformed group relationship to fail")
+	}
+}
+
 func TestNewAPIHTTPErrorIdentifiesCloudflareChallenge(t *testing.T) {
 	resp := &http.Response{
 		StatusCode: http.StatusForbidden,

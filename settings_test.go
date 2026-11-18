@@ -13,7 +13,7 @@ func TestFetchPublicSettingsParsesProviderPolicies(t *testing.T) {
 			t.Fatalf("unexpected path: %s", r.URL.Path)
 		}
 		_ = json.NewEncoder(w).Encode(PublicSettings{
-			IgnoreRules:       []IgnoreRule{{Provider: "aicat", Series: "gpt-5"}},
+			IgnoreRules:       []IgnoreRule{{ID: "rule-1", Provider: "aicat", Kind: "series", Values: []string{"gpt-5"}}},
 			DisabledProviders: []string{"wanju"},
 			DeletedProviders:  []string{"old"},
 		})
@@ -21,7 +21,9 @@ func TestFetchPublicSettingsParsesProviderPolicies(t *testing.T) {
 	defer server.Close()
 
 	got := fetchPublicSettings(server.URL)
-	if len(got.IgnoreRules) != 1 || got.IgnoreRules[0].Provider != "aicat" {
+	if len(got.IgnoreRules) != 1 || got.IgnoreRules[0].Provider != "aicat" ||
+		got.IgnoreRules[0].Kind != "series" || len(got.IgnoreRules[0].Values) != 1 ||
+		got.IgnoreRules[0].Values[0] != "gpt-5" {
 		t.Fatalf("unexpected ignore rules: %#v", got.IgnoreRules)
 	}
 	if len(got.DisabledProviders) != 1 || got.DisabledProviders[0] != "wanju" {

@@ -1,6 +1,7 @@
 import { settingsStore } from "./storage.js";
 import { providerAPI, scheduledCollection } from "./providers.js";
 import { cheapest } from "./cheapest.js";
+import { normalizeRuleText } from "./model-series.js";
 
 const CONFIG_KEY = "published";
 const ALLOWED_ORIGINS = new Set([
@@ -29,16 +30,32 @@ async function rateLimited(env, request) {
 }
 
 function validConfig(value) {
+  const validRuleText = text => typeof text === "string" && text.trim().length > 0 &&
+    text.length <= 200 && Boolean(normalizeRuleText(text));
+  const validRuleId = text => typeof text === "string" && text.trim().length > 0 &&
+    text.length <= 100 && Boolean(normalizeRuleText(text));
+  const validRuleProvider = text => typeof text === "string" && text.trim().length > 0 &&
+    text.length <= 100 && Boolean(normalizeRuleText(text));
+  const ruleKeys = new Set(["id", "provider", "kind", "values"]);
+  const ids = new Set();
   return value && Number.isInteger(value.expectedVersion) && value.expectedVersion >= 0 &&
     Array.isArray(value.hiddenModels) && value.hiddenModels.length <= 5000 &&
     ["maker", "mode", "provider"].includes(value.group) &&
     Array.isArray(value.ignoreRules) && value.ignoreRules.length <= 2000 &&
-    value.ignoreRules.every(rule => rule && typeof rule.provider === "string" && rule.provider.length <= 100 &&
-      ((typeof rule.series === "string" && rule.series.length <= 200 && !rule.group) ||
-       (typeof rule.group === "string" && rule.group.length <= 200 && !rule.series))) &&
+    value.ignoreRules.every(rule => {
+      if (!rule || typeof rule !== "object" ||
+          Object.keys(rule).length !== ruleKeys.size ||
+          !Object.keys(rule).every(key => ruleKeys.has(key)) || !validRuleId(rule.id) ||
+          ids.has(rule.id) || !validRuleProvider(rule.provider) ||
+          !["series", "group"].includes(rule.kind) || !Array.isArray(rule.values) ||
+          rule.values.length < 1 || rule.values.length > 200 ||
+          !rule.values.every(validRuleText)) return false;
+      ids.add(rule.id);
+      return true;
+    }) &&
     validProviderList(value.disabledProviders) &&
     validProviderList(value.deletedProviders) &&
-    typeof value.note === "string";
+    (value.note == null || typeof value.note === "string");
 }
 
 function validProviderList(value) {
@@ -86,7 +103,7 @@ const settingsHandler = {
       const current = await env.SETTINGS.get(CONFIG_KEY, "json") || { version: 0, history: [] };
       if (incoming.expectedVersion !== current.version) return response({ error: "version conflict", version: current.version }, 409, origin);
       const history = [snapshotOf(current, current.note || "previous version"), ...(current.history || [])].slice(0, 10);
-      const published = { version: current.version + 1, publishedAt: beijingNow(), note: incoming.note.slice(0, 200),
+      const published = { version: current.version + 1, publishedAt: beijingNow(), note: (incoming.note || "").slice(0, 200),
         hiddenModels: incoming.hiddenModels, group: incoming.group, ignoreRules: incoming.ignoreRules,
         disabledProviders: normalizedProviderList(incoming.disabledProviders),
         deletedProviders: normalizedProviderList(incoming.deletedProviders),
@@ -161,7 +178,9 @@ export default {
       return new Response(result.body, { status: result.status, headers: out });
     } catch (error) {
       const message = /^(D1_|SQLITE|OperationError)/.test(error.message) ? "云端存储操作失败，请稍后重试" : error.message;
-      return response({ error: message }, error.status || 400, origin);
+      const body = { error: message };
+      if (error.diagnostics) body.diagnostics = error.diagnostics;
+      return response(body, error.status || 400, origin);
     }
   },
   async scheduled(_controller, env) {

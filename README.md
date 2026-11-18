@@ -51,6 +51,18 @@ npx wrangler deploy
 一次性工作流 `Migrate suppliers to Cloudflare` 从现有 GitHub Secrets 迁入凭据，
 迁移完成后无需再次运行。
 
+日志界面冒烟测试需要先启动本地 Worker，并安装 Playwright：
+
+```powershell
+cd worker
+npx wrangler dev --port 8799 --local
+# 另一个终端
+npm install --no-save playwright
+node scripts/log-ui-smoke.mjs
+```
+
+如果 Playwright 不在当前 Node 的项目依赖中，可通过 `PLAYWRIGHT_MODULE` 指定其模块目录。
+
 ## 目录
 
 - `*.go`：采集器源码与 Go 测试。

@@ -2,6 +2,12 @@ import { collect, applyGovernance } from "./adapters.js";
 import { seal, unseal, mergeCredentials, authMode } from "./credentials.js";
 import { readSettings, policies } from "./storage.js";
 
+function debugMessage(entry) {
+  const fields = Object.entries(entry).filter(([key]) => !["level", "trace_id", "provider"].includes(key))
+    .map(([key, value]) => `${key}=${typeof value === "boolean" ? (value ? "true" : "false") : String(value)}`);
+  return [`[debug] ${entry.event}`, ...fields].join(" · ");
+}
+
 export function validateConfig(value, id, credentials = {}) {
   if (!value || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id || "")) throw new Error("供应商标识仅支持小写字母、数字、下划线和连字符");
   if (!["sub2api", "newapi"].includes(value.type)) throw new Error("请选择 Sub2API 或 New API");
@@ -88,16 +94,22 @@ export async function collectProvider(env, id, force = false) {
   const row = await env.DB.prepare("SELECT * FROM providers WHERE id = ?").bind(id).first();
   const config = JSON.parse(row.config), previous = JSON.parse(row.result);
   const started = new Date(now).toISOString(); let result, refreshed = false;
+  const debugEvents = []; let traceID = "";
   try {
     const credentials = await unseal(row.credentials, env.CREDENTIALS_KEY);
     const items = await collect(config, credentials, fetch, async updated => {
       await env.DB.prepare("UPDATE providers SET credentials = ? WHERE id = ? AND revision = ?")
         .bind(await seal({ ...credentials, ...updated }, env.CREDENTIALS_KEY), id, row.revision).run();
       refreshed = true;
+    }, event => {
+      traceID ||= event.trace_id || "";
+      if (debugEvents.length < 100) debugEvents.push(event);
     });
     result = { status: "success", fetched_at: started, data_fetched_at: started,
       auth_mode: config.auth_mode, items: applyGovernance(items, previous.items || []) };
   } catch (error) {
+    if (!debugEvents.length) debugEvents.push({ level: "debug", event: "collection_exception",
+      trace_id: "", provider: id, error_type: error.name || "Error", message: error.message });
     result = { ...previous, status: "failed", fetched_at: started, error: error.message,
       data_fetched_at: previous.data_fetched_at || (previous.status === "success" ? previous.fetched_at : null), items: previous.items || [] };
   }
@@ -106,13 +118,27 @@ export async function collectProvider(env, id, force = false) {
     "UPDATE providers SET result = ?, next_run = ?, lease_until = 0, lease_token = NULL, revision = revision + ? WHERE id = ? AND revision = ? AND lease_token = ?")
     .bind(JSON.stringify(result), Date.now() + config.interval_minutes * 60000, refreshed ? 1 : 0, id, row.revision, lease).run();
   if (update.meta.changes) {
+    const debugDetail = debugEvents.length ? JSON.stringify({ trace_id: traceID, events: debugEvents }) : "";
+    const detail = JSON.stringify({ kind: "run", message: result.error || `${result.items.length} 条价格`,
+      trace_id: traceID, debug: debugDetail });
+    const diagnosticDetails = debugEvents.map((entry, index) => ({
+      detail: JSON.stringify({
+      kind: "debug", message: debugMessage(entry), trace_id: entry.trace_id || traceID,
+      debug: JSON.stringify({ events: [entry] }), sequence: index
+      }), traceID: entry.trace_id || traceID
+    }));
+    const status = result.status.replace(/'/g, "''");
     await env.DB.batch([
       env.DB.prepare("INSERT INTO collection_logs (provider_id, status, detail, created_at) VALUES (?, ?, ?, ?)")
-        .bind(id, result.status, result.error || `${result.items.length} 条价格`, started),
-      env.DB.prepare("DELETE FROM collection_logs WHERE provider_id = ? AND id NOT IN (SELECT id FROM collection_logs WHERE provider_id = ? ORDER BY id DESC LIMIT 30)").bind(id, id)
+        .bind(id, result.status, detail, started),
+      ...diagnosticDetails.map(entry => env.DB.prepare(
+        "INSERT INTO collection_logs (provider_id, status, detail, created_at) VALUES (?, ?, ?, ?)")
+        .bind(id, "debug", entry.detail, started)),
+      env.DB.prepare(`DELETE FROM collection_logs WHERE provider_id = ? AND status IN ('${status}', 'debug') AND id NOT IN (SELECT id FROM collection_logs WHERE provider_id = ? ORDER BY id DESC LIMIT 200)`).bind(id, id)
     ]);
   }
-  return { status: result.status, error: result.error, item_count: result.items.length, discarded: !update.meta.changes };
+  return { status: result.status, error: result.error, item_count: result.items.length,
+    trace_id: traceID, debug: debugEvents, discarded: !update.meta.changes };
 }
 
 export async function scheduledCollection(env) {
@@ -149,8 +175,14 @@ export async function providerAPI(request, env, url) {
   const [, id, action] = match;
   const row = await env.DB.prepare("SELECT * FROM providers WHERE id = ?").bind(id).first();
   if (action === "logs" && request.method === "GET") {
-    const { results } = await env.DB.prepare("SELECT status, detail, created_at FROM collection_logs WHERE provider_id = ? ORDER BY id DESC LIMIT 30").bind(id).all();
-    return { logs: results };
+    if (!row) throw Object.assign(new Error("供应商不存在，请先保存供应商配置"), { status: 404 });
+    const { results: runs } = await env.DB.prepare(
+      "SELECT status, detail, created_at FROM collection_logs WHERE provider_id = ? AND status IN ('success', 'failed') ORDER BY id DESC LIMIT 30")
+      .bind(id).all();
+    const { results: diagnostics } = await env.DB.prepare(
+      "SELECT status, detail, created_at FROM collection_logs WHERE provider_id = ? AND status = 'debug' ORDER BY id DESC LIMIT 400")
+      .bind(id).all();
+    return { logs: mergeProviderLogs(runs, diagnostics) };
   }
   if (action === "collect" && request.method === "POST") {
     if (!row) throw Object.assign(new Error("供应商不存在"), { status: 404 });
@@ -161,8 +193,18 @@ export async function providerAPI(request, env, url) {
     const previous = row && !input.clear_credentials ? await unseal(row.credentials, env.CREDENTIALS_KEY) : {};
     const credentials = mergeCredentials(previous, input.credentials);
     const config = validateConfig(input, id, credentials);
-    const items = await collect(config, credentials);
-    return { item_count: items.length, auth_mode: config.auth_mode, sample: items.slice(0, 5).map(item => item.model) };
+    const debug = []; let traceID = "";
+    try {
+      const items = await collect(config, credentials, fetch, async () => {}, event => {
+        traceID ||= event.trace_id || "";
+        if (debug.length < 100) debug.push(event);
+      });
+      return { item_count: items.length, auth_mode: config.auth_mode, trace_id: traceID,
+        sample: items.slice(0, 5).map(item => item.model), debug };
+    } catch (error) {
+      error.diagnostics = { trace_id: traceID, debug };
+      throw error;
+    }
   }
   if (!action && request.method === "PUT") {
     const input = await json();
@@ -187,4 +229,31 @@ export async function providerAPI(request, env, url) {
     return { id, revision: input.expectedRevision + 1 };
   }
   return undefined;
+}
+
+export function mergeProviderLogs(runs, diagnostics) {
+  const byTrace = new Map();
+  for (const item of diagnostics) {
+    let detail;
+    try { detail = JSON.parse(item.detail); } catch { continue; }
+    const trace = detail.trace_id || "";
+    if (!byTrace.has(trace)) byTrace.set(trace, []);
+    let packet = detail.debug;
+    if (typeof packet === "string") {
+      try { packet = JSON.parse(packet); } catch { packet = []; }
+    }
+    const events = Array.isArray(packet) ? packet : packet?.events || [];
+    byTrace.get(trace).push(...events);
+  }
+  return runs.map(run => {
+    try {
+      const detail = JSON.parse(run.detail);
+      if (detail && typeof detail === "object") {
+        return { ...run, detail: JSON.stringify({ ...detail, debug: JSON.stringify({
+          trace_id: detail.trace_id || "", events: byTrace.get(detail.trace_id || "") || []
+        }) }) };
+      }
+    } catch {}
+    return run;
+  });
 }

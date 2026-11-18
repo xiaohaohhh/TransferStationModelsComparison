@@ -3,7 +3,7 @@ import test from "node:test";
 import worker from "../src/index.js";
 import { database } from "./d1-helper.mjs";
 import { settingsStore } from "../src/storage.js";
-import { modelMaker, modelSeries, normalizeModelName } from "../src/model-series.js";
+import { modelMaker, modelSeries, normalizeModelName, normalizeRuleText } from "../src/model-series.js";
 
 const key = btoa("01234567890123456789012345678901");
 const fetched = new Date().toISOString();
@@ -128,18 +128,125 @@ test("aggregate mode applies provider ignore rules and narrows by query", async 
   const e = env();
   await addProvider(e, "alpha", [token("gpt-5-thinking", 1, 1), token("claude-fable-5", 2, 2)]);
   await addProvider(e, "beta", [token("gpt-5", 9, 9)]);
-  await publish(e, { ignoreRules: [{ provider: "alpha", series: "gpt-5" }] });
+  await publish(e, { ignoreRules: [{ id: "r1", provider: "alpha", kind: "series", values: ["gpt-5"] }] });
 
-  const { body } = await get(e, "/api/cheapest?aggregate=true");
-  const series = body.items.map(item => item.series);
-  const gpt = body.items.find(item => item.series === "gpt-5");
-  assert.equal(gpt.provider, "beta");
+  const { body } = await get(e, "/api/cheapest");
+  const series = body.items.map(item => item.model);
+  const gpt = body.items.find(item => item.model === "gpt-5");
+  assert.equal(gpt.provider, "beta", JSON.stringify(body.items));
   assert.equal(gpt.price, 18);
   assert.ok(series.includes("claude-fable-5"));
 
   const searched = await get(e, "/api/cheapest?q=anthropic");
   assert.equal(searched.body.total, 1);
   assert.equal(searched.body.items[0].model, "claude-fable-5");
+});
+
+test("aggregate mode applies an ignore rule to every provider", async () => {
+  const e = env();
+  await addProvider(e, "alpha", [token("gpt-5-thinking", 1, 1), token("claude-fable-5", 2, 2)]);
+  await addProvider(e, "beta", [token("gpt-5", 9, 9)]);
+  await publish(e, { ignoreRules: [{ id: "r1", provider: "*", kind: "series", values: ["gpt-5"] }] });
+
+  const { body } = await get(e, "/api/cheapest?aggregate=true");
+  assert.ok(!body.items.some(item => item.series === "gpt-5"));
+  assert.ok(body.items.some(item => item.series === "claude-fable-5"));
+});
+
+test("aggregate mode keeps all-provider rules effective after normalization", async () => {
+  const e = env();
+  await addProvider(e, "alpha", [token("gpt-5", 1, 1)]);
+  await publish(e, { ignoreRules: [{ id: "r1", provider: "＊", kind: "series", values: ["gpt-5"] }] });
+
+  const { body } = await get(e, "/api/cheapest?aggregate=true");
+  assert.equal(body.total, 0);
+});
+
+test("group rules tolerate invisible and display-only whitespace variants", () => {
+  const canonical = "DeepSeek·烧心wb组";
+  const variants = [
+    "DeepSeek\u3000烧心wb组",
+    "DeepSeek\u00a0\u00a0烧心wb组",
+    "\u200bDeepSeek 烧心wb组\u200b",
+    " DeepSeek\t烧心wb组\n",
+    "ＤｅｅｐＳｅｅｋ　烧心ｗｂ组"
+  ];
+  for (const value of variants) assert.equal(normalizeRuleText(value), normalizeRuleText(canonical), value);
+  assert.equal(normalizeRuleText("DeepSeek 烧心 wb 组"), normalizeRuleText(canonical));
+  assert.equal(normalizeRuleText("DeepSeek 烧心wb 组"), normalizeRuleText("DeepSeek 烧心 wb组"));
+  assert.notEqual(normalizeRuleText("DeepSeek·烧心wb组"), normalizeRuleText("DeepSeek·烧心wb组备用"));
+  assert.equal(normalizeRuleText("\u200b\u3000\t\n"), "");
+});
+
+test("aggregate mode applies normalized group ignore rules", async () => {
+  const e = env();
+  await addProvider(e, "alpha", [token("deepseek-v4", 3, 3, { group: "DeepSeek·烧心wb组" })]);
+  await addProvider(e, "beta", [token("deepseek-v4", 2, 2, { group: "DeepSeek·烧心wb组备用" })]);
+  await publish(e, { ignoreRules: [{ id: "r1", provider: "alpha", kind: "group",
+    values: [" ＤｅｅｐＳｅｅｋ\u3000\u200b烧心 wb 组 "] }] });
+
+  for (const suffix of ["", "?aggregate=true"]) {
+    const { body } = await get(e, `/api/cheapest${suffix}`);
+    assert.equal(body.total, 1, suffix);
+    assert.deepEqual(body.items[0].candidates.map(item => [item.provider, item.group]),
+      [["beta", "DeepSeek·烧心wb组备用"]], suffix);
+  }
+});
+
+test("rules that normalize to empty are rejected instead of matching empty groups", async () => {
+  const e = env();
+  await addProvider(e, "alpha", [token("deepseek-v4", 1, 1)]);
+
+  for (const group of ["\u200b", " \u3000 ", "\u0000\u200b"]) {
+    const response = await worker.fetch(new Request("https://collector.example/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expectedVersion: 0, hiddenModels: [], group: "maker",
+        ignoreRules: [{ id: "r1", provider: "alpha", kind: "group", values: [group] }],
+        disabledProviders: [], deletedProviders: [] })
+    }), e);
+    assert.equal(response.status, 400, JSON.stringify(group));
+  }
+  for (const provider of ["\u200b", " \u3000 ", "\u0000\u200b"]) {
+    const response = await worker.fetch(new Request("https://collector.example/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expectedVersion: 0, hiddenModels: [], group: "maker",
+        ignoreRules: [{ id: "r1", provider, kind: "group", values: ["target"] }],
+        disabledProviders: [], deletedProviders: [] })
+    }), e);
+    assert.equal(response.status, 400, JSON.stringify(provider));
+  }
+  assert.equal((await get(e, "/api/cheapest?aggregate=true")).body.total, 1);
+});
+
+test("a series ignore rule matches any of its values without filtering other models", async () => {
+  const e = { DB: database(), CREDENTIALS_KEY: key, SETTINGS: { get: async () => null } };
+  await addProvider(e, "alpha", [
+    token("gpt-5", 1, 1, { provider: "alpha" }),
+    token("gpt-5-thinking", 1, 1, { provider: "alpha" }),
+    token("claude-fable-5", 2, 2, { provider: "alpha" }),
+    token("qwen3-coder-plus", 3, 3, { provider: "alpha" })
+  ]);
+  await publish(e, { ignoreRules: [{ id: "r1", provider: "alpha", kind: "series",
+    values: ["gpt-5", "claude-fable-5"] }] });
+
+  const { body } = await get(e, "/api/cheapest");
+  assert.deepEqual(body.items.map(item => item.model), ["qwen3-coder-plus"]);
+});
+
+test("a group ignore rule matches any of its values", async () => {
+  const e = { DB: database(), CREDENTIALS_KEY: key, SETTINGS: { get: async () => null } };
+  await addProvider(e, "alpha", [
+    token("deepseek-v4", 1, 1, { provider: "alpha", group: "vip" }),
+    token("deepseek-v4-lite", 2, 2, { provider: "alpha", group: "svip" }),
+    token("deepseek-v4-pro", 3, 3, { provider: "alpha", group: "standard" })
+  ]);
+  await publish(e, { ignoreRules: [{ id: "r1", provider: "alpha", kind: "group",
+    values: ["vip", "svip"] }] });
+
+  const { body } = await get(e, "/api/cheapest");
+  assert.deepEqual(body.items.map(item => item.model), ["deepseek-v4-pro"]);
 });
 
 test("cheapest paginates and flags stale snapshots", async () => {

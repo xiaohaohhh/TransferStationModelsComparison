@@ -1,8 +1,28 @@
 const SUFFIX = /-(?:thinking|reasoning|reason|coder|coding|code|chat|instruct|preview|latest|fast|flash|pro|plus|mini|small|large|medium|turbo|sol|terra|astra)$/i;
 
+// Rule labels come from upstream sites, where the same visible name can contain
+// full-width punctuation, non-breaking spaces, zero-width characters or repeated
+// whitespace. Match exactly after visual normalization instead of using a
+// substring match that could exclude a different group containing the same words.
+export function normalizeRuleText(value) {
+  return String(value || "")
+    .normalize("NFKC")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\uffa0]/gu, "")
+    .toLowerCase()
+    .replace(/[\s\u2010-\u2015\u2212_\-·•・.,，。:：;；/\\|()[\]{}<>【】〔〕《》「」]+/gu, "");
+}
+
 export function normalizeModelName(model) {
-  return String(model || "").replace(/[\uff01-\uff5e]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+  let name = String(model || "").replace(/[\uff01-\uff5e]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
     .trim().toLowerCase().replace(/[\s_\-\u2010-\u2015\u2212]+/g, "-");
+  const prefix = /^(?:\[[a-z][a-z0-9-]*\]|\([a-z][a-z0-9-]*\)|[a-z][a-z0-9-]*[:/-])[-:/]*/;
+  const family = /^(?:gpt|o[1-9]|chatgpt|dall-e|whisper|text-embedding|claude|anthropic|gemini|gemma|genimi|deepseek|qwen|qwq|qvq|通义|glm|chatglm|cogview|grok|xai|mimo|mi-|hunyuan|混元|ernie|文心|doubao|豆包|kimi|moonshot|yi-|零一)/;
+  while (prefix.test(name)) {
+    const stripped = name.replace(prefix, "");
+    if (!family.test(stripped)) break;
+    name = stripped;
+  }
+  return name;
 }
 
 export function modelSeries(model) {

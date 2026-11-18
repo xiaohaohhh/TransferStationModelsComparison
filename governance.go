@@ -9,9 +9,10 @@ import (
 var gptVariantPattern = regexp.MustCompile(`^gpt-?(\d+)(?:[.-](\d+))?-(luna|terra|sol|astra)(?:-|$)`)
 
 type IgnoreRule struct {
+	ID       string   `json:"id"`
 	Provider string `json:"provider"`
-	Series   string `json:"series,omitempty"`
-	Group    string `json:"group,omitempty"`
+	Kind     string   `json:"kind"`
+	Values   []string `json:"values"`
 }
 
 type GovernanceKey struct {
@@ -56,17 +57,21 @@ func governanceKey(provider string, item Item) GovernanceKey {
 
 func matchesIgnoreRule(provider string, item Item, rules []IgnoreRule) bool {
 	for _, rule := range rules {
-		if normalizeGovernancePart(rule.Provider) != normalizeGovernancePart(provider) {
+		ruleProvider := normalizeGovernancePart(rule.Provider)
+		if ruleProvider != "*" && ruleProvider != normalizeGovernancePart(provider) {
 			continue
 		}
-		if rule.Series != "" && governanceSeries(rule.Series) != governanceSeries(item.Model) {
-			continue
-		}
-		if rule.Group != "" && normalizeGovernancePart(rule.Group) != normalizeGovernancePart(item.Group) {
-			continue
-		}
-		if rule.Series != "" || rule.Group != "" {
-			return true
+		for _, value := range rule.Values {
+			switch rule.Kind {
+			case "series":
+				if governanceSeries(value) == governanceSeries(item.Model) {
+					return true
+				}
+			case "group":
+				if normalizeGovernancePart(value) == normalizeGovernancePart(item.Group) {
+					return true
+				}
+			}
 		}
 	}
 	return false
@@ -76,12 +81,14 @@ func applyGovernance(previous Snapshot, provider string, current []Item, rules [
 	previousItems := previous.Providers[provider].Items
 	previousByKey := make(map[GovernanceKey]Item, len(previousItems))
 	currentKeys := make(map[GovernanceKey]struct{}, len(current))
+	currentSeries := make(map[string]struct{}, len(current))
 	for _, item := range previousItems {
 		previousByKey[governanceKey(provider, item)] = item
 	}
 	for i := range current {
 		key := governanceKey(provider, current[i])
 		currentKeys[key] = struct{}{}
+		currentSeries[key.Series] = struct{}{}
 		if old, ok := previousByKey[key]; ok {
 			current[i].Ignored = old.Ignored
 			current[i].MissingSuccesses = 0
@@ -94,7 +101,8 @@ func applyGovernance(previous Snapshot, provider string, current []Item, rules [
 			continue
 		}
 		old.MissingSuccesses++
-		old.SuspectedExpired = old.MissingSuccesses >= 3
+		_, sameSeriesCollected := currentSeries[governanceKey(provider, old).Series]
+		old.SuspectedExpired = sameSeriesCollected || old.MissingSuccesses >= 3
 		old.Ignored = old.Ignored || matchesIgnoreRule(provider, old, rules)
 		current = append(current, old)
 	}

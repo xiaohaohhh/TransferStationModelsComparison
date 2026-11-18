@@ -1,5 +1,5 @@
 import { readSettings, policies } from "./storage.js";
-import { ignoreRuleSeries, modelMaker, modelSeries, normalizeModelName } from "./model-series.js";
+import { ignoreRuleSeries, modelMaker, modelSeries, normalizeModelName, normalizeRuleText } from "./model-series.js";
 
 const BILLING_MODES = new Set(["token", "per_request", "image"]);
 const DEFAULT_LIMIT = 100;
@@ -24,12 +24,14 @@ export function priceBasis(mode) {
 }
 
 function ignoreRuleMatches(item, rules) {
-  const normalize = value => String(value || "").trim().toLowerCase();
-  return (rules || []).some(rule =>
-    normalize(rule.provider) === normalize(item.provider) &&
-    (!rule.series || ignoreRuleSeries(rule.series) === ignoreRuleSeries(item.model)) &&
-    (!rule.group || normalize(rule.group) === normalize(item.group)) &&
-    Boolean(rule.series || rule.group));
+  return (rules || []).some(rule => {
+    const provider = normalizeRuleText(rule.provider);
+    if (!provider || (provider !== "*" && provider !== normalizeRuleText(item.provider)) ||
+        !Array.isArray(rule.values)) return false;
+    return rule.values.some(value => rule.kind === "series"
+      ? ignoreRuleSeries(value) === ignoreRuleSeries(item.model)
+      : rule.kind === "group" && normalizeRuleText(value) === normalizeRuleText(item.group));
+  });
 }
 
 function readFlag(params, name) {
@@ -118,7 +120,7 @@ export async function cheapest(env, url, now = Date.now()) {
       if (itemMode !== mode) continue;
       if (!includeIgnored && item.ignored) continue;
       if (!includeExpired && item.suspected_expired) continue;
-      if (aggregate && ignoreRuleMatches(item, settings.ignoreRules)) continue;
+      if (ignoreRuleMatches(item, settings.ignoreRules)) continue;
       const series = modelSeries(item.model);
       const maker = modelMaker(item.model);
       const normalized = normalizeModelName(item.model);
