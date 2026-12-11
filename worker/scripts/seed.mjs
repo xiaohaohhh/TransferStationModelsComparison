@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { validateModelMappings } from "../src/model-mappings.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const snapshot = JSON.parse(fs.readFileSync(path.join(root, "output/current.json"), "utf8"));
@@ -13,6 +14,7 @@ for (const [id, result] of Object.entries(snapshot.providers)) {
     base_url: source.base_url.startsWith("${") ? "https://pending.invalid" : source.base_url,
     available_path: source.available_path || "/api/v1/channels/available?timezone=Asia%2FShanghai",
     allow_image: id === "wanju", interval_minutes: 360,
+    model_mappings: validateModelMappings(source.model_mappings),
     headers: id === "wanju" ? { "X-User-UI-Request": "1", Referer: "https://wanjckn.xyz/available-channels" } : {},
     origin: id === "aicat" ? "https://aicat.sumnece.com" : ""
   };

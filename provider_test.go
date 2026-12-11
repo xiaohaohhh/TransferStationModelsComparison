@@ -46,6 +46,46 @@ func TestParseItemsBusinessFailure(t *testing.T) {
 	}
 }
 
+func TestApplyModelMappingsPrecedenceAndValidation(t *testing.T) {
+	items := []Item{{Model: "Vendor-Exact"}, {Model: "vendor-fast-v2"}, {Model: "Vendor-other"}, {Model: "VENDOR-fast"}}
+	mappings := []ModelMapping{
+		{Pattern: "vendor-*", OfficialName: "wildcard-name"},
+		{Pattern: "Vendor-*", OfficialName: "Vendor-family"},
+		{Pattern: "Vendor-Exact", OfficialName: "Official-Exact"},
+		{Pattern: "vendor-fast-*", OfficialName: "Official-Fast"},
+	}
+	if err := validateModelMappings(mappings); err != nil {
+		t.Fatal(err)
+	}
+	applyModelMappings(items, mappings)
+	wantModels := []string{"Official-Exact", "wildcard-name", "Vendor-family", "VENDOR-fast"}
+	for i, want := range wantModels {
+		if items[i].Model != want {
+			t.Errorf("item %d model = %q, want %q", i, items[i].Model, want)
+		}
+	}
+	if items[0].ProviderModel != "Vendor-Exact" || items[1].ProviderModel != "vendor-fast-v2" || items[2].ProviderModel != "Vendor-other" || items[3].ProviderModel != "" {
+		t.Fatalf("unexpected provider models: %#v", items)
+	}
+	applyModelMappings(items, nil)
+	if items[0].Model != "Vendor-Exact" || items[0].ProviderModel != "" {
+		t.Fatalf("cleared rule did not restore the provider model: %#v", items[0])
+	}
+	if !modelPatternMatches("vendor-*-fast", "vendor-fast-fast") {
+		t.Fatal("suffix must match the end even if repeated")
+	}
+	for _, invalid := range [][]ModelMapping{
+		{{Pattern: " ", OfficialName: "x"}},
+		{{Pattern: "x", OfficialName: ""}},
+		{{Pattern: "x", OfficialName: "*"}},
+		{{Pattern: "x", OfficialName: "a"}, {Pattern: "x", OfficialName: "b"}},
+	} {
+		if err := validateModelMappings(invalid); err == nil {
+			t.Errorf("validateModelMappings(%#v) succeeded, want error", invalid)
+		}
+	}
+}
+
 func TestParseItemsSub2APIGroupModelsAndRates(t *testing.T) {
 	body := []byte(`{
 		"code": 0,
@@ -187,6 +227,80 @@ func TestParseNewAPIItemsFiltersDeletedModels(t *testing.T) {
 	}
 	if len(items) != 1 || items[0].Model != "available-model" {
 		t.Fatalf("got %#v, want only available-model", items)
+	}
+}
+
+func TestParseNewAPIItemsDoesNotAssignUnscopedModelsToEveryGroup(t *testing.T) {
+	groupsBody := []byte(`{"success":true,"data":{"vip":{"ratio":1},"qwen":{"ratio":0.5}}}`)
+	pricingBody := []byte(`{
+		"success": true,
+		"data": [
+			{"model_name":"qwen3.8-flash","model_ratio":2,"enable_group":[]},
+			{"model_name":"qwen3.8-max","model_ratio":3,"enable_group":["qwen"]}
+		],
+		"group_ratio": {"vip": 1, "qwen": 0.5}
+	}`)
+
+	items, err := parseNewAPIItems(groupsBody, pricingBody, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Model != "qwen3.8-max" || items[0].Group != "qwen" {
+		t.Fatalf("got %#v, want only the model explicitly scoped to qwen", items)
+	}
+}
+
+func TestParseNewAPIItemsUsesPluralEnableGroups(t *testing.T) {
+	groupsBody := []byte(`{"success":true,"data":{"qwen":{"ratio":0.5},"codex":{"ratio":1}}}`)
+	pricingBody := []byte(`{
+		"success": true,
+		"data": [
+			{"model_name":"qwen3.8-flash","model_ratio":2,"enable_groups":["qwen"]}
+		]
+	}`)
+
+	items, err := parseNewAPIItems(groupsBody, pricingBody, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Model != "qwen3.8-flash" || items[0].Group != "qwen" {
+		t.Fatalf("got %#v, want qwen3.8-flash only in qwen", items)
+	}
+}
+
+func TestParseNewAPIItemsHonorsExplicitAllGroup(t *testing.T) {
+	groupsBody := []byte(`{"success":true,"data":{"qwen":{"ratio":0.5},"codex":{"ratio":1}}}`)
+	pricingBody := []byte(`{
+		"success": true,
+		"data": [
+			{"model_name":"all-model","model_ratio":2,"enable_groups":["all"]}
+		]
+	}`)
+
+	items, err := parseNewAPIItems(groupsBody, pricingBody, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups := make(map[string]bool, len(items))
+	for _, item := range items {
+		groups[item.Group] = true
+	}
+	if len(groups) != 2 || !groups["qwen"] || !groups["codex"] {
+		t.Fatalf("got %#v, want all-model in qwen and codex", items)
+	}
+}
+
+func TestParseNewAPIItemsRejectsMalformedGroupRelationship(t *testing.T) {
+	groupsBody := []byte(`{"success":true,"data":{"qwen":{"ratio":0.5}}}`)
+	pricingBody := []byte(`{
+		"success": true,
+		"data": [
+			{"model_name":"qwen3.8-flash","model_ratio":2,"enable_groups":"qwen"}
+		]
+	}`)
+
+	if _, err := parseNewAPIItems(groupsBody, pricingBody, nil); err == nil {
+		t.Fatal("expected malformed group relationship to fail")
 	}
 }
 

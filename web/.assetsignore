@@ -1,3 +1,4 @@
 .assetsignore
 /recommendations.test.cjs
+/provider-form.test.cjs
 /layout-prototype.html

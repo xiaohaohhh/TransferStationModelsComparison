@@ -9,15 +9,19 @@ import (
 var gptVariantPattern = regexp.MustCompile(`^gpt-?(\d+)(?:[.-](\d+))?-(luna|terra|sol|astra)(?:-|$)`)
 
 type IgnoreRule struct {
-	Provider string `json:"provider"`
-	Series   string `json:"series,omitempty"`
-	Group    string `json:"group,omitempty"`
+	ID       string   `json:"id"`
+	Provider string   `json:"provider"`
+	Kind     string   `json:"kind"`
+	Values   []string `json:"values"`
+	Models   []string `json:"models,omitempty"`
+	Groups   []string `json:"groups,omitempty"`
 }
 
 type GovernanceKey struct {
-	Provider string
-	Series   string
-	Group    string
+	Provider      string
+	Series        string
+	Group         string
+	ProviderModel string
 }
 
 func normalizeGovernancePart(value string) string {
@@ -51,37 +55,55 @@ func governanceSeries(model string) string {
 }
 
 func governanceKey(provider string, item Item) GovernanceKey {
-	return GovernanceKey{Provider: normalizeGovernancePart(provider), Series: governanceSeries(item.Model), Group: normalizeGovernancePart(item.Group)}
+	return GovernanceKey{Provider: normalizeGovernancePart(provider), Series: governanceSeries(item.Model), Group: normalizeGovernancePart(item.Group), ProviderModel: item.ProviderModel}
 }
 
 func matchesIgnoreRule(provider string, item Item, rules []IgnoreRule) bool {
 	for _, rule := range rules {
-		if normalizeGovernancePart(rule.Provider) != normalizeGovernancePart(provider) {
+		ruleProvider := normalizeGovernancePart(rule.Provider)
+		if ruleProvider != "*" && ruleProvider != normalizeGovernancePart(provider) {
 			continue
 		}
-		if rule.Series != "" && governanceSeries(rule.Series) != governanceSeries(item.Model) {
-			continue
+		for _, value := range rule.Values {
+			switch rule.Kind {
+			case "series":
+				if governanceSeries(value) == governanceSeries(item.Model) {
+					return true
+				}
+			case "group":
+				if normalizeGovernancePart(value) == normalizeGovernancePart(item.Group) {
+					return true
+				}
+			}
 		}
-		if rule.Group != "" && normalizeGovernancePart(rule.Group) != normalizeGovernancePart(item.Group) {
-			continue
+		for _, value := range rule.Models {
+			if governanceSeries(value) == governanceSeries(item.Model) {
+				return true
+			}
 		}
-		if rule.Series != "" || rule.Group != "" {
-			return true
+		for _, value := range rule.Groups {
+			if normalizeGovernancePart(value) == normalizeGovernancePart(item.Group) {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-func applyGovernance(previous Snapshot, provider string, current []Item, rules []IgnoreRule) []Item {
+func applyGovernance(previous Snapshot, provider string, current []Item, rules []IgnoreRule, mappings ...ModelMapping) []Item {
 	previousItems := previous.Providers[provider].Items
+	previousItems = append([]Item(nil), previousItems...)
+	applyModelMappings(previousItems, mappings)
 	previousByKey := make(map[GovernanceKey]Item, len(previousItems))
 	currentKeys := make(map[GovernanceKey]struct{}, len(current))
+	currentSeries := make(map[string]struct{}, len(current))
 	for _, item := range previousItems {
 		previousByKey[governanceKey(provider, item)] = item
 	}
 	for i := range current {
 		key := governanceKey(provider, current[i])
 		currentKeys[key] = struct{}{}
+		currentSeries[key.Series] = struct{}{}
 		if old, ok := previousByKey[key]; ok {
 			current[i].Ignored = old.Ignored
 			current[i].MissingSuccesses = 0
@@ -94,7 +116,8 @@ func applyGovernance(previous Snapshot, provider string, current []Item, rules [
 			continue
 		}
 		old.MissingSuccesses++
-		old.SuspectedExpired = old.MissingSuccesses >= 3
+		_, sameSeriesCollected := currentSeries[governanceKey(provider, old).Series]
+		old.SuspectedExpired = sameSeriesCollected || old.MissingSuccesses >= 3
 		old.Ignored = old.Ignored || matchesIgnoreRule(provider, old, rules)
 		current = append(current, old)
 	}
