@@ -44,6 +44,10 @@ function ignoreRule(overrides = {}) {
   return { id: "rule-1", provider: "alpha", kind: "series", values: ["gpt-5"], ...overrides };
 }
 
+function expandedIgnoreRule(overrides = {}) {
+  return { id: "rule-1", provider: "alpha", models: [], groups: [], ...overrides };
+}
+
 test("publishes and reads provider policies", async () => {
   const env = { SETTINGS: new MemoryKV() };
   const putResponse = await worker.fetch(settingsRequest("PUT", basePayload({
@@ -84,12 +88,102 @@ test("publishes and reads back multi-value ignore rules", async () => {
   assert.deepEqual((await getResponse.json()).ignoreRules, ignoreRules);
 });
 
+test("publishes and reads back model, group, and combined ignore rules", async () => {
+  const env = { SETTINGS: new MemoryKV() };
+  const ignoreRules = [
+    expandedIgnoreRule({ id: "model-rule", models: ["gpt-5"], groups: [] }),
+    expandedIgnoreRule({ id: "group-rule", provider: "*", models: [], groups: ["vip", "svip"] }),
+    expandedIgnoreRule({ id: "combined-rule", models: ["claude-fable-5"], groups: ["vip"] })
+  ];
+  assert.equal((await worker.fetch(settingsRequest("PUT", basePayload({ ignoreRules })), env)).status, 200);
+
+  const published = await (await worker.fetch(settingsRequest("GET"), env)).json();
+  assert.deepEqual(published.ignoreRules, ignoreRules);
+});
+
+test("publishes and reads global model mappings", async () => {
+  const env = { SETTINGS: new MemoryKV() };
+  const model_mappings = [{ pattern: "deepseek-*", official_name: "deepseek-4.1-flash" }];
+  assert.equal((await worker.fetch(settingsRequest("PUT", basePayload({ model_mappings })), env)).status, 200);
+
+  const published = await (await worker.fetch(settingsRequest("GET"), env)).json();
+  assert.deepEqual(published.model_mappings, model_mappings);
+});
+
+test("rejects invalid global model mappings", async () => {
+  const env = { SETTINGS: new MemoryKV() };
+  const duplicate = { pattern: "gpt-*", official_name: "gpt" };
+  assert.equal((await worker.fetch(settingsRequest("PUT", basePayload({
+    model_mappings: [duplicate, duplicate]
+  })), env)).status, 400);
+  assert.equal((await worker.fetch(settingsRequest("PUT", basePayload({
+    model_mappings: [{ pattern: "gpt-*", official_name: "*" }]
+  })), env)).status, 400);
+});
+
+test("older clients preserve global model mappings when omitting the field", async () => {
+  const env = { SETTINGS: new MemoryKV() };
+  const model_mappings = [{ pattern: "gpt-*", official_name: "gpt" }];
+  assert.equal((await worker.fetch(settingsRequest("PUT", basePayload({ model_mappings })), env)).status, 200);
+  assert.equal((await worker.fetch(settingsRequest("PUT", basePayload({ expectedVersion: 1 })), env)).status, 200);
+
+  const published = await (await worker.fetch(settingsRequest("GET"), env)).json();
+  assert.deepEqual(published.model_mappings, model_mappings);
+});
+
+test("rollback restores global model mappings", async () => {
+  const env = { SETTINGS: new MemoryKV() };
+  const first = [{ pattern: "gpt-*", official_name: "gpt" }];
+  const second = [{ pattern: "claude-*", official_name: "claude" }];
+  assert.equal((await worker.fetch(settingsRequest("PUT", basePayload({ model_mappings: first })), env)).status, 200);
+  assert.equal((await worker.fetch(settingsRequest("PUT", basePayload({
+    expectedVersion: 1, model_mappings: second
+  })), env)).status, 200);
+  const rollback = await worker.fetch(new Request("https://settings.example/api/rollback", {
+    method: "PUT",
+    headers: { Origin: ORIGIN, "content-type": "application/json" },
+    body: JSON.stringify({ expectedVersion: 2, version: 1 })
+  }), env);
+  assert.equal(rollback.status, 200);
+
+  const published = await (await worker.fetch(settingsRequest("GET"), env)).json();
+  assert.deepEqual(published.model_mappings, first);
+});
+
 test("rejects ignore rules without values", async () => {
   const env = { SETTINGS: new MemoryKV() };
   const putResponse = await worker.fetch(settingsRequest("PUT", basePayload({
     ignoreRules: [ignoreRule({ values: [] })]
   })), env);
   assert.equal(putResponse.status, 400);
+});
+
+test("rejects expanded ignore rules when models and groups are both empty", async () => {
+  const env = { SETTINGS: new MemoryKV() };
+  const putResponse = await worker.fetch(settingsRequest("PUT", basePayload({
+    ignoreRules: [expandedIgnoreRule()]
+  })), env);
+  assert.equal(putResponse.status, 400);
+});
+
+test("rejects expanded ignore rules with extra fields", async () => {
+  const env = { SETTINGS: new MemoryKV() };
+  const putResponse = await worker.fetch(settingsRequest("PUT", basePayload({
+    ignoreRules: [expandedIgnoreRule({ models: ["gpt-5"], kind: "series" })]
+  })), env);
+  assert.equal(putResponse.status, 400);
+});
+
+test("enforces the 200-value limit for expanded ignore rule arrays", async () => {
+  const env = { SETTINGS: new MemoryKV() };
+  const maxModels = Array.from({ length: 200 }, (_, index) => `model-${index}`);
+  assert.equal((await worker.fetch(settingsRequest("PUT", basePayload({
+    ignoreRules: [expandedIgnoreRule({ models: maxModels })]
+  })), env)).status, 200);
+  assert.equal((await worker.fetch(settingsRequest("PUT", basePayload({
+    expectedVersion: 1,
+    ignoreRules: [expandedIgnoreRule({ models: [...maxModels, "model-200"] })]
+  })), env)).status, 400);
 });
 
 test("rejects ignore rules with an invalid kind", async () => {
@@ -142,6 +236,7 @@ test("returns provider defaults for legacy stored config", async () => {
 
   const getResponse = await worker.fetch(settingsRequest("GET"), env);
   const published = await getResponse.json();
+  assert.equal(Object.hasOwn(published, "model_mappings"), false);
   assert.deepEqual(published.disabledProviders, []);
   assert.deepEqual(published.deletedProviders, []);
 });

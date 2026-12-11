@@ -18,7 +18,8 @@ test('offers an all-provider ignore scope and optional publish note', () => {
   assert.match(html, /<option value="\*">全部供应商<\/option>/);
   assert.match(html, /placeholder="配置发布备注（可选）"/);
   assert.match(html, /id="ignoreRuleDialog"[^>]+aria-labelledby="ignoreRuleDialogTitle"/);
-  assert.match(html, /id="ignoreRuleTagInput"[^>]+aria-describedby="ignoreRuleTagHelp"/);
+  assert.match(html, /id="ignoreRuleModelInput"/);
+  assert.match(html, /id="ignoreRuleGroupInput"/);
 });
 
 function recommendations(items, rules) {
@@ -67,8 +68,8 @@ function ignoreRuleHelpers() {
   });
   for (const id of [
     'ignoreList', 'ignoreRuleDialog', 'ignoreRuleDialogTitle', 'ignoreRuleProvider',
-    'ignoreRuleKind', 'ignoreRuleTags', 'ignoreRuleTagInput', 'ignoreRuleValuesLabel',
-    'ignoreRuleTagHelp', 'ignoreRuleOptions', 'ignoreRuleError', 'ignoreRuleOverlap',
+    'ignoreRuleModelTags', 'ignoreRuleGroupTags', 'ignoreRuleModelInput', 'ignoreRuleGroupInput',
+    'ignoreRuleError', 'ignoreRuleOverlap',
     'addIgnore', 'closeIgnoreRule', 'cancelIgnoreRule', 'ignoreRuleForm',
     'recommendationSettings', 'modelOptions'
   ]) context.elements.set(id, element());
@@ -123,25 +124,24 @@ test('keeps values outside a multi-value rule and outside its provider', () => {
 
 test('parses all supported delimiters and preserves an unfinished trailing value', () => {
   const helpers = ignoreRuleHelpers();
-  const input = helpers.element('ignoreRuleTagInput');
+  const input = helpers.element('ignoreRuleModelInput');
   helpers.run('openIgnoreRuleDialog()');
   input.value = ' alpha, beta，gamma;delta；epsilon\r\nzeta, unfinished';
   input.oninput({ target: input });
   assert.deepEqual(
-    Array.from(helpers.run('ignoreRuleValues')),
+    Array.from(helpers.run('ignoreRuleModels')),
     ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta']
   );
   assert.equal(input.value, ' unfinished');
-  assert.deepEqual(Array.from(helpers.run('ignoreRuleValues')), [
+  assert.deepEqual(Array.from(helpers.run('ignoreRuleModels')), [
     'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta'
   ]);
   helpers.run("saveIgnoreRule({preventDefault(){}})");
   assert.equal(helpers.element('ignoreRuleError').textContent, '');
   assert.equal(helpers.element('ignoreRuleProvider').value, '*');
-  assert.equal(helpers.element('ignoreRuleKind').value, 'series');
   const rule = helpers.run('publicSettings.ignoreRules[0]');
   assert.equal(rule.id, 'generated-rule-id');
-  assert.deepEqual(Array.from(rule.values), [
+  assert.deepEqual(Array.from(rule.models), [
     'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'unfinished'
   ]);
 });
@@ -163,16 +163,35 @@ test('edit preserves the rule id and cancel leaves stored data unchanged', () =>
   helpers.run('openIgnoreRuleDialog("stable-id")');
   assert.equal(helpers.element('ignoreRuleDialog').open, true);
   assert.equal(helpers.element('ignoreRuleProvider').focused, true);
-  helpers.element('ignoreRuleTagInput').value = 'unfinished';
+   helpers.element('ignoreRuleModelInput').value = 'unfinished';
   helpers.element('cancelIgnoreRule').onclick();
   assert.deepEqual(JSON.parse(JSON.stringify(helpers.run('publicSettings.ignoreRules[0]'))), original);
 
   helpers.run('openIgnoreRuleDialog("stable-id")');
-  helpers.run("ignoreRuleValues=['GPT-5.1','Claude']; saveIgnoreRule({preventDefault(){}})");
+  helpers.run("ignoreRuleModels=['GPT-5.1','Claude']; saveIgnoreRule({preventDefault(){}})");
   const edited = helpers.run('publicSettings.ignoreRules[0]');
   assert.equal(edited.id, 'stable-id');
-  assert.equal(edited.kind, 'series');
-  assert.deepEqual(Array.from(edited.values), ['GPT-5.1', 'Claude']);
+  assert.deepEqual(Array.from(edited.models), ['GPT-5.1', 'Claude']);
+});
+
+test('editing a rule locks its kind and leaves rules of the other kind unchanged', () => {
+  const helpers = ignoreRuleHelpers();
+  const modelRule = {
+    id: 'model-rule', provider: 'alpha', kind: 'series', values: ['gpt-5.1']
+  };
+  const groupRule = {
+    id: 'group-rule', provider: 'alpha', kind: 'group', values: ['VIP']
+  };
+  helpers.run(`publicSettings.ignoreRules=${JSON.stringify([modelRule, groupRule])}`);
+  helpers.run('openIgnoreRuleDialog("model-rule")');
+  helpers.run("ignoreRuleModels=['gpt-5.2']; ignoreRuleGroups=['VIP']; saveIgnoreRule({preventDefault(){}})");
+
+  assert.deepEqual(Array.from(helpers.run('publicSettings.ignoreRules[0].models')), ['gpt-5.2']);
+  assert.deepEqual(Array.from(helpers.run('publicSettings.ignoreRules[0].groups')), ['VIP']);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(helpers.run('publicSettings.ignoreRules[1]'))),
+    groupRule
+  );
 });
 
 test('deletes rules by stable id and reports the empty rule kind', () => {
@@ -186,9 +205,8 @@ test('deletes rules by stable id and reports the empty rule kind', () => {
 
   helpers.run('openIgnoreRuleDialog()');
   helpers.element('ignoreRuleProvider').value = 'alpha';
-  helpers.element('ignoreRuleKind').value = 'group';
-  helpers.run("ignoreRuleValues=[]; saveIgnoreRule({preventDefault(){}})");
-  assert.equal(helpers.element('ignoreRuleError').textContent, '至少保留一个分组');
+  helpers.run("ignoreRuleModels=[]; ignoreRuleGroups=[]; saveIgnoreRule({preventDefault(){}})");
+  assert.equal(helpers.element('ignoreRuleError').textContent, '至少填写一个模型或分组');
 });
 
 test('ignores a provider model immediately, without a new price snapshot', () => {

@@ -45,6 +45,15 @@ func TestGovernancePreservesIgnoredAndRestoresReappearingOffer(t *testing.T) {
 	}
 }
 
+func TestGovernanceRestoresProviderModelWhenMappingsAreCleared(t *testing.T) {
+	old := Item{Group: "vip", Model: "official", ProviderModel: "vendor-a"}
+	previous := Snapshot{Providers: map[string]ProviderResult{"aicat": {Items: []Item{old}}}}
+	got := applyGovernance(previous, "aicat", []Item{{Group: "vip", Model: "vendor-a"}}, nil)
+	if len(got) != 1 || got[0].Model != "vendor-a" || got[0].ProviderModel != "" || got[0].MissingSuccesses != 0 {
+		t.Fatalf("got %#v, want one current quote under the supplier name", got)
+	}
+}
+
 func TestGovernanceMarksMissingOnlyAfterThreeSuccessfulLists(t *testing.T) {
 	previous := Snapshot{Providers: map[string]ProviderResult{"aicat": {Items: []Item{{Group: "g", Model: "gpt-5"}}}}}
 	for i := 1; i <= 3; i++ {
@@ -113,6 +122,24 @@ func TestIgnoreRulesMatchAnySeriesOrGroupValue(t *testing.T) {
 	}
 	if matchesIgnoreRule("aicat", Item{Group: "other"}, groupRules) {
 		t.Fatal("group rule matched a group outside its values")
+	}
+}
+
+func TestCombinedIgnoreRuleMatchesModelsOrGroups(t *testing.T) {
+	rule := IgnoreRule{Provider: "aicat", Models: []string{"gpt-5.1"}, Groups: []string{"VIP"}}
+	for _, item := range []Item{
+		{Model: "GPT-5.1", Group: "other"},
+		{Model: "claude-4", Group: " vip "},
+	} {
+		if !matchesIgnoreRule("aicat", item, []IgnoreRule{rule}) {
+			t.Fatalf("combined rule did not match %#v", item)
+		}
+	}
+	if matchesIgnoreRule("aicat", Item{Model: "claude-4", Group: "other"}, []IgnoreRule{rule}) {
+		t.Fatal("combined rule matched an item outside both value lists")
+	}
+	if matchesIgnoreRule("wanju", Item{Model: "gpt-5.1", Group: "VIP"}, []IgnoreRule{rule}) {
+		t.Fatal("combined rule matched outside its provider")
 	}
 }
 

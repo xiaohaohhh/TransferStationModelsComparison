@@ -9,6 +9,7 @@ type Item struct {
 	Channel                 string   `json:"channel"`
 	Group                   string   `json:"group"`
 	Model                   string   `json:"model"`
+	ProviderModel           string   `json:"provider_model,omitempty"`
 	BillingMode             string   `json:"billing_mode"`
 	RateMultiplier          float64  `json:"rate_multiplier"`
 	BaseRateMultiplier      float64  `json:"base_rate_multiplier,omitempty"`

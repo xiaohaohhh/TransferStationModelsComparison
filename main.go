@@ -110,7 +110,12 @@ func main() {
 			}
 			continue
 		}
-		result.Items = applyGovernance(snapshot, name, result.Items, settings.IgnoreRules)
+		mappings := configs[name].ModelMappings
+		if settings.ModelMappings != nil {
+			mappings = *settings.ModelMappings
+		}
+		applyModelMappings(result.Items, mappings)
+		result.Items = applyGovernance(snapshot, name, result.Items, settings.IgnoreRules, mappings...)
 		snapshot.Providers[name] = ProviderResult{
 			Status: "success", FetchedAt: now, DataFetchedAt: now,
 			HTTPStatus: result.HTTPStatus, Attempts: result.Attempts, Items: result.Items,

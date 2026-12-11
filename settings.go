@@ -8,9 +8,10 @@ import (
 )
 
 type PublicSettings struct {
-	IgnoreRules       []IgnoreRule `json:"ignoreRules"`
-	DisabledProviders []string     `json:"disabledProviders"`
-	DeletedProviders  []string     `json:"deletedProviders"`
+	IgnoreRules       []IgnoreRule    `json:"ignoreRules"`
+	DisabledProviders []string        `json:"disabledProviders"`
+	DeletedProviders  []string        `json:"deletedProviders"`
+	ModelMappings     *[]ModelMapping `json:"model_mappings"`
 }
 
 type providerDisposition int

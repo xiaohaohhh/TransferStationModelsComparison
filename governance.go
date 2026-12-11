@@ -10,15 +10,18 @@ var gptVariantPattern = regexp.MustCompile(`^gpt-?(\d+)(?:[.-](\d+))?-(luna|terr
 
 type IgnoreRule struct {
 	ID       string   `json:"id"`
-	Provider string `json:"provider"`
+	Provider string   `json:"provider"`
 	Kind     string   `json:"kind"`
 	Values   []string `json:"values"`
+	Models   []string `json:"models,omitempty"`
+	Groups   []string `json:"groups,omitempty"`
 }
 
 type GovernanceKey struct {
-	Provider string
-	Series   string
-	Group    string
+	Provider      string
+	Series        string
+	Group         string
+	ProviderModel string
 }
 
 func normalizeGovernancePart(value string) string {
@@ -52,7 +55,7 @@ func governanceSeries(model string) string {
 }
 
 func governanceKey(provider string, item Item) GovernanceKey {
-	return GovernanceKey{Provider: normalizeGovernancePart(provider), Series: governanceSeries(item.Model), Group: normalizeGovernancePart(item.Group)}
+	return GovernanceKey{Provider: normalizeGovernancePart(provider), Series: governanceSeries(item.Model), Group: normalizeGovernancePart(item.Group), ProviderModel: item.ProviderModel}
 }
 
 func matchesIgnoreRule(provider string, item Item, rules []IgnoreRule) bool {
@@ -73,12 +76,24 @@ func matchesIgnoreRule(provider string, item Item, rules []IgnoreRule) bool {
 				}
 			}
 		}
+		for _, value := range rule.Models {
+			if governanceSeries(value) == governanceSeries(item.Model) {
+				return true
+			}
+		}
+		for _, value := range rule.Groups {
+			if normalizeGovernancePart(value) == normalizeGovernancePart(item.Group) {
+				return true
+			}
+		}
 	}
 	return false
 }
 
-func applyGovernance(previous Snapshot, provider string, current []Item, rules []IgnoreRule) []Item {
+func applyGovernance(previous Snapshot, provider string, current []Item, rules []IgnoreRule, mappings ...ModelMapping) []Item {
 	previousItems := previous.Providers[provider].Items
+	previousItems = append([]Item(nil), previousItems...)
+	applyModelMappings(previousItems, mappings)
 	previousByKey := make(map[GovernanceKey]Item, len(previousItems))
 	currentKeys := make(map[GovernanceKey]struct{}, len(current))
 	currentSeries := make(map[string]struct{}, len(current))

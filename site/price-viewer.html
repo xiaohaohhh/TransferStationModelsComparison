@@ -50,7 +50,7 @@
         <a href="#overview" class="active" data-view-link="overview">总览</a><a href="#recommendations" data-view-link="recommendations">推荐模型</a><a href="#providerManagementTitle" id="providersNav" data-view-link="providers">供应商</a><a href="#price-list" data-view-link="prices">价格明细</a><a href="#historyList" id="historyNav" data-view-link="settings">设置</a>
       </nav>
       <div class="side-footer">
-        <span class="page-version" id="pageVersion">页面版本 v2.2.0</span>
+        <span class="page-version" id="pageVersion">页面版本 v2.2.3</span>
         <span class="cloud-version" id="cloudVersion">公开配置版本：读取中</span>
         <button class="primary" id="publishSettings" type="button">保存并发布</button>
         <div class="sync-status" id="syncStatus" role="status" aria-live="polite">等待云端配置…</div>
@@ -99,7 +99,7 @@
         <summary>供应商管理</summary>
         <div class="settings-panel-body">
         <section class="provider-management" aria-labelledby="providerManagementTitle">
-          <div class="provider-management-head"><h3 class="settings-title" id="providerManagementTitle">供应商列表</h3><span id="providerManagementSummary"></span><button id="addCloudProvider" type="button">添加供应商</button></div>
+          <div class="provider-management-head"><h3 class="settings-title" id="providerManagementTitle">供应商列表</h3><span id="providerManagementSummary"></span><button id="editGlobalModelMappings" type="button">全局模型映射</button><button id="addCloudProvider" type="button">添加供应商</button></div>
           <div id="cloudProviderStatus" class="cloud-provider-status" role="status" aria-live="polite"></div>
           <div class="provider-manage-list" id="providerManagementList"></div>
         </section>
@@ -155,7 +155,7 @@
     </form>
   </dialog>
   <script>
-    const PAGE_VERSION='2.2.0';const $=id=>document.getElementById(id);let all=[];let meta={};let sortKey='composite_price';let priceView='model';let currentResultRows=[];let currentModelGroups=[];
+    const PAGE_VERSION='2.2.5';const $=id=>document.getElementById(id);let all=[];let meta={};let sortKey='composite_price';let priceView='model';let currentResultRows=[];let currentModelGroups=[];
     const preferenceKey='model-price-collector.recommendations.v1';const syncKey='model-price-collector.public-settings.v1';let preferences=loadPreferences();let recommendationCatalog=[];let publishedVersion=0;let publicSettings=emptyPublicSettings();
     $('pageVersion').textContent=`页面版本 v${PAGE_VERSION}`;
     function emptyPublicSettings(){return{hiddenModels:[],group:'maker',ignoreRules:[],expiredHistory:[],disabledProviders:[],deletedProviders:[]};}
@@ -229,7 +229,7 @@
       rebuildAll();$('subtitle').textContent=`采集时间：${meta.generated_at||'未知'} · 共 ${all.length.toLocaleString()} 条价格记录`;markSettingsDirty(`${name} 已${disabled?'启用':'禁用'}，保存并发布后生效。`);
     }
     function deleteProvider(name){
-      if(!confirm(`确定永久删除供应商“${name}”吗？删除后需通过配置版本历史回滚恢复。`))return;
+      if(!confirm(`确定清除供应商“${name}”吗？该操作会暂存为软删除，保存并发布后生效。`))return;
       publicSettings.disabledProviders=normalizeProviderList(publicSettings.disabledProviders).filter(value=>String(value).toLowerCase()!==name.toLowerCase());
       publicSettings.deletedProviders=[...normalizeProviderList(publicSettings.deletedProviders),name];
       rebuildAll();$('subtitle').textContent=`采集时间：${meta.generated_at||'未知'} · 共 ${all.length.toLocaleString()} 条价格记录`;markSettingsDirty(`${name} 已加入永久删除列表，保存并发布后生效。`);
@@ -260,6 +260,7 @@
     function contextForView(row,view){return view==='model'?(row.best||row.offers?.[0]||{}):row;}
     const PRICE_FIELDS=[
       {key:'model',label:'模型',value:(row,view)=>view==='model'?row.canonicalModel:row.model,format:value=>fmt(value)},
+      {key:'provider_model',label:'供应商模型名',value:row=>row.provider_model||row.model,format:value=>fmt(value)},
       {key:'billing_mode',label:'计费方式',value:(row,view)=>contextForView(row,view).billing_mode,format:displayBillingMode},
       {key:'provider',label:'供应商',labels:{model:'推荐供应商',all:'供应商'},value:(row,view)=>contextForView(row,view).provider,format:value=>fmt(value)},
       {key:'provider_count',label:'供应商数',value:row=>row.providerCount,format:value=>Number(value||0).toLocaleString('zh-CN')},
@@ -275,19 +276,19 @@
       {key:'status',label:'状态',value:(row,view)=>itemStatusLabel(contextForView(row,view)),format:value=>fmt(value)}
     ];
     const PRICE_FIELD_BY_KEY=Object.fromEntries(PRICE_FIELDS.map(field=>[field.key,field]));
-    const PRICE_VIEW_FIELDS={model:['model','billing_mode','provider','provider_count','offer_count','composite_price','input_price','output_price','per_request_price','channel','group','effective_rate_multiplier','collected_at','status'],all:['provider','model','group','billing_mode','composite_price','input_price','output_price','per_request_price','effective_rate_multiplier','channel','collected_at','status']};
+    const PRICE_VIEW_FIELDS={model:['model','billing_mode','provider','provider_count','offer_count','composite_price','input_price','output_price','per_request_price','channel','group','effective_rate_multiplier','collected_at','status'],all:['provider','model','provider_model','group','billing_mode','composite_price','input_price','output_price','per_request_price','effective_rate_multiplier','channel','collected_at','status']};
     function fieldsForView(view){return PRICE_VIEW_FIELDS[view].map(key=>PRICE_FIELD_BY_KEY[key]);}
     function fieldLabel(field,view){return field.labels?.[view]||field.label;}
     function fieldValue(row,field,view){const value=typeof field.value==='function'?field.value(row,view):row?.[field.key];return field.format?field.format(value,row,view):fmt(value);}
     function csvEscape(value){let text=String(value??'');if(/^\s*[=+\-@]/.test(text))text="'"+text;return /[",\r\n]/.test(text)?`"${text.replace(/"/g,'""')}"`:text;}
     function csvTextForRows(rows,view){const fields=fieldsForView(view);const lines=[fields.map(field=>csvEscape(fieldLabel(field,view))).join(',')];rows.forEach(row=>lines.push(fields.map(field=>csvEscape(fieldValue(row,field,view))).join(',')));return '\ufeff'+lines.join('\r\n');}
     // PRICE_VIEW_HELPERS_END
-    function filteredPriceRows(){const q=$('search').value.trim().toLowerCase(),pf=$('provider').value,bf=$('billing').value,exclude=$('excludeExpired').checked;return all.filter(x=>!x.ignored&&(!exclude||!x.suspected_expired)&&!matchesRecommendationIgnoreRule(x)&&(!pf||x.provider===pf)&&(!bf||x.billing_mode===bf)&&(!q||[x.provider,x.channel,x.group,x.model,x.billing_mode].some(v=>String(v??'').toLowerCase().includes(q))));}
+    function filteredPriceRows(){const q=$('search').value.trim().toLowerCase(),pf=$('provider').value,bf=$('billing').value,exclude=$('excludeExpired').checked;return all.filter(x=>!x.ignored&&(!exclude||!x.suspected_expired)&&!matchesRecommendationIgnoreRule(x)&&(!pf||x.provider===pf)&&(!bf||x.billing_mode===bf)&&(!q||[x.provider,x.channel,x.group,x.model,x.provider_model,x.billing_mode].some(v=>String(v??'').toLowerCase().includes(q))));}
     function renderPriceTableHeader(view){$('priceHeaderRow').innerHTML=fieldsForView(view).map(field=>`<th scope="col">${esc(fieldLabel(field,view))}</th>`).join('');}
     function renderOfferTable(group){const fields=fieldsForView('all'),bestPrice=compositePrice(group.best);return `<div class="offer-detail"><div class="offer-detail-head"><span class="offer-detail-title">全部报价</span><span class="offer-detail-note">同一模型与计费方式内，按综合价升序排列</span></div><table class="offer-table"><thead><tr>${fields.map(field=>`<th scope="col">${esc(fieldLabel(field,'all'))}</th>`).join('')}</tr></thead><tbody>${group.offers.map(item=>{const isBest=compositePrice(item)===bestPrice;return `<tr class="${isBest?'offer-best-row':''}">${fields.map(field=>{let content=esc(fieldValue(item,field,'all'));if(field.key==='provider'&&isBest)content=`${content}<span class="minimum-badge">最低价</span>`;return `<td class="${field.key.includes('price')?'money':''}">${content}</td>`;}).join('')}</tr>`;}).join('')}</tbody></table></div>`;}
     function renderModelRows(groups){const fields=fieldsForView('model');return groups.map((group,index)=>`<tr class="model-summary-row">${fields.map(field=>{let content=esc(fieldValue(group,field,'model'));if(field.key==='model')return `<td><div class="model-choice"><button class="model-expand" type="button" aria-expanded="false" aria-controls="modelOffers-${index}" aria-label="展开 ${esc(group.canonicalModel)} 的全部报价">+</button><div class="model-choice-copy"><span class="model-choice-name">${content}</span><span class="secondary">${group.providerCount} 家供应商 · ${group.offerCount} 条报价</span></div></div></td>`;if(field.key==='provider'){const tied=group.bestProviders.length>1;const providers=tied?group.bestProviders:group.bestProviders[0];return `<td><strong>${esc(providers)}</strong><span class="secondary">${tied?'并列最低，任选':'推荐选择 · 当前最低综合价'}</span></td>`;}if(field.key==='composite_price')return `<td class="money">${content}<span class="secondary">${esc(compositeLabel(contextForView(group,'model')))}</span></td>`;return `<td class="${field.key.includes('price')?'money':''}">${content}</td>`;}).join('')}</tr><tr class="offer-detail-row" id="modelOffers-${index}" hidden><td colspan="${fields.length}">${renderOfferTable(group)}</td></tr>`).join('');}
     function renderAllRows(rows){const fields=fieldsForView('all');return rows.map(item=>`<tr>${fields.map(field=>{let content=esc(fieldValue(item,field,'all'));if(field.key==='model'&&item.suspected_expired)content+=`<span class="badge">疑似过期</span>`;return `<td class="${field.key.includes('price')?'money':''}">${content}</td>`;}).join('')}</tr>`).join('');}
-    function filteredOutOfferCount(){const q=$('search').value.trim().toLowerCase(),pf=$('provider').value,bf=$('billing').value,exclude=$('excludeExpired').checked;return all.filter(x=>(!exclude||!x.suspected_expired)&&(!pf||x.provider===pf)&&(!bf||x.billing_mode===bf)&&(!q||[x.provider,x.channel,x.group,x.model,x.billing_mode].some(v=>String(v??'').toLowerCase().includes(q)))&&(x.ignored||matchesRecommendationIgnoreRule(x))).length;}
+    function filteredOutOfferCount(){const q=$('search').value.trim().toLowerCase(),pf=$('provider').value,bf=$('billing').value,exclude=$('excludeExpired').checked;return all.filter(x=>(!exclude||!x.suspected_expired)&&(!pf||x.provider===pf)&&(!bf||x.billing_mode===bf)&&(!q||[x.provider,x.channel,x.group,x.model,x.provider_model,x.billing_mode].some(v=>String(v??'').toLowerCase().includes(q)))&&(x.ignored||matchesRecommendationIgnoreRule(x))).length;}
     function render(){
       const rows=sortPriceRows(filteredPriceRows(),sortKey);currentResultRows=rows;currentModelGroups=priceView==='model'?sortModelGroups(modelComparisonData(rows),sortKey):[];
       const table=document.querySelector('#priceResults .price-table');table.classList.toggle('model-view',priceView==='model');table.classList.toggle('all-view',priceView==='all');$('priceResults').setAttribute('aria-labelledby',priceView==='model'?'priceViewModel':'priceViewAll');
@@ -388,6 +389,7 @@
       fillIgnoreProviders(rule?.provider);
       $('ignoreRuleProvider').value=rule?.provider||'*';
       $('ignoreRuleKind').value=rule?.kind||'series';
+      $('ignoreRuleKind').disabled=Boolean(rule);
       $('ignoreRuleTagInput').value='';
       setIgnoreRuleError('');
       $('ignoreRuleOverlap').textContent='';
@@ -401,6 +403,7 @@
       editingIgnoreRuleId=null;
       ignoreRuleValues=[];
       $('ignoreRuleTagInput').value='';
+      $('ignoreRuleKind').disabled=false;
       setIgnoreRuleError('');
     }
     function closeIgnoreRuleDialog(){
@@ -410,7 +413,9 @@
     function saveIgnoreRule(event){
       event.preventDefault();
       commitIgnoreInput($('ignoreRuleTagInput').value,true);
-      const provider=$('ignoreRuleProvider').value,kind=$('ignoreRuleKind').value;
+      const provider=$('ignoreRuleProvider').value;
+      const existingRule=editingIgnoreRuleId&&(publicSettings.ignoreRules||[]).find(item=>item.id===editingIgnoreRuleId);
+      const kind=existingRule?.kind||$('ignoreRuleKind').value;
       if(!provider){setIgnoreRuleError('请选择供应商。');$('ignoreRuleProvider').focus();return;}
       if(ignoreRuleValues.length>200){setIgnoreRuleError('每条规则最多 200 个值，请删除多余标签。');$('ignoreRuleTagInput').focus();return;}
       if(!ignoreRuleValues.length){setIgnoreRuleError(kind==='group'?'至少保留一个分组':'至少保留一个型号');$('ignoreRuleTagInput').focus();return;}
@@ -422,6 +427,7 @@
       $('ignoreRuleDialog').close();
       editingIgnoreRuleId=null;
       ignoreRuleValues=[];
+      $('ignoreRuleKind').disabled=false;
       renderIgnoreRules();
       refreshRecommendationPreview();
       markSettingsDirty(`${index>=0?'已更新':'已添加'}${provider==='*'?'全部供应商':provider}的${ignoreKindLabel(kind)}过滤规则，保存并发布后生效。`);

@@ -46,6 +46,46 @@ func TestParseItemsBusinessFailure(t *testing.T) {
 	}
 }
 
+func TestApplyModelMappingsPrecedenceAndValidation(t *testing.T) {
+	items := []Item{{Model: "Vendor-Exact"}, {Model: "vendor-fast-v2"}, {Model: "Vendor-other"}, {Model: "VENDOR-fast"}}
+	mappings := []ModelMapping{
+		{Pattern: "vendor-*", OfficialName: "wildcard-name"},
+		{Pattern: "Vendor-*", OfficialName: "Vendor-family"},
+		{Pattern: "Vendor-Exact", OfficialName: "Official-Exact"},
+		{Pattern: "vendor-fast-*", OfficialName: "Official-Fast"},
+	}
+	if err := validateModelMappings(mappings); err != nil {
+		t.Fatal(err)
+	}
+	applyModelMappings(items, mappings)
+	wantModels := []string{"Official-Exact", "wildcard-name", "Vendor-family", "VENDOR-fast"}
+	for i, want := range wantModels {
+		if items[i].Model != want {
+			t.Errorf("item %d model = %q, want %q", i, items[i].Model, want)
+		}
+	}
+	if items[0].ProviderModel != "Vendor-Exact" || items[1].ProviderModel != "vendor-fast-v2" || items[2].ProviderModel != "Vendor-other" || items[3].ProviderModel != "" {
+		t.Fatalf("unexpected provider models: %#v", items)
+	}
+	applyModelMappings(items, nil)
+	if items[0].Model != "Vendor-Exact" || items[0].ProviderModel != "" {
+		t.Fatalf("cleared rule did not restore the provider model: %#v", items[0])
+	}
+	if !modelPatternMatches("vendor-*-fast", "vendor-fast-fast") {
+		t.Fatal("suffix must match the end even if repeated")
+	}
+	for _, invalid := range [][]ModelMapping{
+		{{Pattern: " ", OfficialName: "x"}},
+		{{Pattern: "x", OfficialName: ""}},
+		{{Pattern: "x", OfficialName: "*"}},
+		{{Pattern: "x", OfficialName: "a"}, {Pattern: "x", OfficialName: "b"}},
+	} {
+		if err := validateModelMappings(invalid); err == nil {
+			t.Errorf("validateModelMappings(%#v) succeeded, want error", invalid)
+		}
+	}
+}
+
 func TestParseItemsSub2APIGroupModelsAndRates(t *testing.T) {
 	body := []byte(`{
 		"code": 0,

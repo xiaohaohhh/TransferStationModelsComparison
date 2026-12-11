@@ -28,6 +28,16 @@
 .cloud-form [hidden]{display:none!important}
 .cloud-form input,.cloud-form select,.cloud-form textarea{width:100%;min-width:0;height:38px;border:1px solid var(--line);border-radius:6px;padding:8px 10px;background:var(--panel);color:var(--text);font:inherit;letter-spacing:0}
 .cloud-form textarea{height:84px;resize:vertical}
+.model-mappings-dialog:not([open]){display:none}
+.model-mappings-table{width:100%;table-layout:fixed;border-collapse:collapse}
+.model-mappings-table th,.model-mappings-table td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.model-mappings-table th:last-child{width:112px}
+.model-mapping-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.model-mapping-entry{margin-top:16px}
+.model-mapping-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.model-mapping-entry .model-mapping-actions{margin-top:8px}
+.model-mappings-table button{padding:0 6px;min-width:38px}
+@media(max-width:480px){.model-mappings-table th:last-child{width:88px}.model-mappings-table th,.model-mappings-table td{padding-inline:4px}}
 .cloud-form .full{grid-column:1/-1}
 .cloud-form .check-field{display:flex;align-items:center;gap:8px}
 .cloud-form .check-field input{width:16px;height:16px}

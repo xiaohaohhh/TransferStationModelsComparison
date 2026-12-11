@@ -28,7 +28,9 @@ function ignoreRuleMatches(item, rules) {
     const provider = normalizeRuleText(rule.provider);
     if (!provider || (provider !== "*" && provider !== normalizeRuleText(item.provider)) ||
         !Array.isArray(rule.values)) return false;
-    return rule.values.some(value => rule.kind === "series"
+    return (rule.models || []).some(value => ignoreRuleSeries(value) === ignoreRuleSeries(item.model)) ||
+      (rule.groups || []).some(value => normalizeRuleText(value) === normalizeRuleText(item.group)) ||
+      (rule.values || []).some(value => rule.kind === "series"
       ? ignoreRuleSeries(value) === ignoreRuleSeries(item.model)
       : rule.kind === "group" && normalizeRuleText(value) === normalizeRuleText(item.group));
   });
@@ -74,6 +76,7 @@ function makeRecord(item, providerId, result, config, now) {
   const dataFetchedAt = fetchedAtOf(result) || item.data_fetched_at || null;
   return {
     model: item.model,
+    ...(item.provider_model ? { provider_model: item.provider_model } : {}),
     provider: item.provider || providerId,
     channel: item.channel || "",
     group: item.group || "",

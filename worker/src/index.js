@@ -2,6 +2,7 @@ import { settingsStore } from "./storage.js";
 import { providerAPI, scheduledCollection } from "./providers.js";
 import { cheapest } from "./cheapest.js";
 import { normalizeRuleText } from "./model-series.js";
+import { validateModelMappings } from "./model-mappings.js";
 
 const CONFIG_KEY = "published";
 const ALLOWED_ORIGINS = new Set([
@@ -15,7 +16,7 @@ function response(body, status, origin, cache = "no-store") {
     "cache-control": cache,
     "access-control-allow-origin": origin,
     "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
-    "access-control-allow-headers": "content-type",
+    "access-control-allow-headers": "content-type, authorization",
     "vary": "Origin"
   }});
 }
@@ -36,26 +37,44 @@ function validConfig(value) {
     text.length <= 100 && Boolean(normalizeRuleText(text));
   const validRuleProvider = text => typeof text === "string" && text.trim().length > 0 &&
     text.length <= 100 && Boolean(normalizeRuleText(text));
-  const ruleKeys = new Set(["id", "provider", "kind", "values"]);
+  const legacyRuleKeys = new Set(["id", "provider", "kind", "values"]);
+  const expandedRuleKeys = new Set(["id", "provider", "models", "groups"]);
+  const hasExactKeys = (rule, keys) => {
+    const actualKeys = Object.keys(rule);
+    return actualKeys.length === keys.size && actualKeys.every(key => keys.has(key));
+  };
+  const validRuleValues = values => Array.isArray(values) && values.length <= 200 &&
+    values.every(validRuleText);
   const ids = new Set();
+  const modelMappings = normalizedModelMappings(value?.model_mappings);
   return value && Number.isInteger(value.expectedVersion) && value.expectedVersion >= 0 &&
     Array.isArray(value.hiddenModels) && value.hiddenModels.length <= 5000 &&
     ["maker", "mode", "provider"].includes(value.group) &&
     Array.isArray(value.ignoreRules) && value.ignoreRules.length <= 2000 &&
     value.ignoreRules.every(rule => {
-      if (!rule || typeof rule !== "object" ||
-          Object.keys(rule).length !== ruleKeys.size ||
-          !Object.keys(rule).every(key => ruleKeys.has(key)) || !validRuleId(rule.id) ||
-          ids.has(rule.id) || !validRuleProvider(rule.provider) ||
-          !["series", "group"].includes(rule.kind) || !Array.isArray(rule.values) ||
-          rule.values.length < 1 || rule.values.length > 200 ||
-          !rule.values.every(validRuleText)) return false;
+      if (!rule || typeof rule !== "object" || !validRuleId(rule.id) ||
+          ids.has(rule.id) || !validRuleProvider(rule.provider)) return false;
+      if (hasExactKeys(rule, legacyRuleKeys)) {
+        if (!["series", "group"].includes(rule.kind) || !validRuleValues(rule.values) ||
+            rule.values.length < 1) return false;
+      } else if (hasExactKeys(rule, expandedRuleKeys)) {
+        if (!validRuleValues(rule.models) || !validRuleValues(rule.groups) ||
+            rule.models.length + rule.groups.length < 1) return false;
+      } else {
+        return false;
+      }
       ids.add(rule.id);
       return true;
     }) &&
     validProviderList(value.disabledProviders) &&
     validProviderList(value.deletedProviders) &&
+    modelMappings !== null &&
     (value.note == null || typeof value.note === "string");
+}
+
+function normalizedModelMappings(value) {
+  if (value === undefined) return undefined;
+  try { return validateModelMappings(value); } catch { return null; }
 }
 
 function validProviderList(value) {
@@ -67,6 +86,23 @@ function normalizedProviderList(value) {
   return [...new Set((value || []).map(provider => provider.trim()))];
 }
 
+async function legacyModelMappings(env) {
+  if (!env.DB) return { mappings: [], conflicts: [] };
+  const { results } = await env.DB.prepare("SELECT config FROM providers ORDER BY id").all();
+  const mappings = new Map(), conflicts = new Set();
+  for (const row of results) {
+    const config = JSON.parse(row.config);
+    let rules;
+    try { rules = validateModelMappings(config.model_mappings); } catch { continue; }
+    for (const rule of rules) {
+      const previous = mappings.get(rule.pattern);
+      if (previous && previous.official_name !== rule.official_name) conflicts.add(rule.pattern);
+      else if (!previous) mappings.set(rule.pattern, rule);
+    }
+  }
+  return { mappings: [...mappings.values()], conflicts: [...conflicts] };
+}
+
 function beijingNow() {
   return new Intl.DateTimeFormat("zh-CN", {
     timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
@@ -75,10 +111,12 @@ function beijingNow() {
 }
 
 function snapshotOf(value, note) {
-  return { version: value.version || 0, publishedAt: value.publishedAt || beijingNow(),
+  const snapshot = { version: value.version || 0, publishedAt: value.publishedAt || beijingNow(),
     note, hiddenModels: value.hiddenModels || [], group: value.group || "maker",
     ignoreRules: value.ignoreRules || [], disabledProviders: value.disabledProviders || [],
-    deletedProviders: value.deletedProviders || [], expiredHistory: value.expiredHistory || [] };
+    deletedProviders: value.deletedProviders || [], model_mappings: value.model_mappings || [],
+    expiredHistory: value.expiredHistory || [] };
+  return snapshot;
 }
 
 const settingsHandler = {
@@ -93,8 +131,12 @@ const settingsHandler = {
       const value = await env.SETTINGS.get(CONFIG_KEY, "json");
       const { history, ...published } = value || { version: 0, publishedAt: null, note: "", hiddenModels: [],
         group: "maker", ignoreRules: [], disabledProviders: [], deletedProviders: [], expiredHistory: [] };
-      return response({ ...published, disabledProviders: published.disabledProviders || [],
-        deletedProviders: published.deletedProviders || [] }, 200, origin);
+      const legacy = published.model_mappings === undefined ? await legacyModelMappings(env) : null;
+      const settings = { ...published, legacy_model_mapping_conflicts: legacy?.conflicts || [],
+        disabledProviders: published.disabledProviders || [], deletedProviders: published.deletedProviders || [] };
+      if (Array.isArray(published.model_mappings)) settings.model_mappings = published.model_mappings;
+      else if (legacy.mappings.length) settings.model_mappings = legacy.mappings;
+      return response(settings, 200, origin);
     }
     if (url.pathname === "/api/settings" && request.method === "PUT") {
       let incoming;
@@ -102,9 +144,12 @@ const settingsHandler = {
       if (!validConfig(incoming)) return response({ error: "invalid request" }, 400, origin);
       const current = await env.SETTINGS.get(CONFIG_KEY, "json") || { version: 0, history: [] };
       if (incoming.expectedVersion !== current.version) return response({ error: "version conflict", version: current.version }, 409, origin);
+      const modelMappings = normalizedModelMappings(incoming.model_mappings);
+      const effectiveMappings = modelMappings === undefined ? current.model_mappings : modelMappings;
       const history = [snapshotOf(current, current.note || "previous version"), ...(current.history || [])].slice(0, 10);
       const published = { version: current.version + 1, publishedAt: beijingNow(), note: (incoming.note || "").slice(0, 200),
         hiddenModels: incoming.hiddenModels, group: incoming.group, ignoreRules: incoming.ignoreRules,
+        model_mappings: effectiveMappings,
         disabledProviders: normalizedProviderList(incoming.disabledProviders),
         deletedProviders: normalizedProviderList(incoming.deletedProviders),
         expiredHistory: incoming.expiredHistory || [], history };
@@ -137,7 +182,8 @@ const settingsHandler = {
       if (!target) return response({ error: "version unavailable" }, 404, origin);
       const history = [snapshotOf(current, "before rollback"), ...(current.history || [])].slice(0, 10);
       const published = { ...target, version: current.version + 1, publishedAt: beijingNow(), note: `rollback to ${target.version}`,
-        disabledProviders: target.disabledProviders || [], deletedProviders: target.deletedProviders || [], history };
+        disabledProviders: target.disabledProviders || [], deletedProviders: target.deletedProviders || [],
+        model_mappings: target.model_mappings || [], history };
       await env.SETTINGS.put(CONFIG_KEY, JSON.stringify(published));
       return response({ version: published.version, publishedAt: published.publishedAt }, 200, origin);
     }
@@ -180,10 +226,11 @@ export default {
       const message = /^(D1_|SQLITE|OperationError)/.test(error.message) ? "云端存储操作失败，请稍后重试" : error.message;
       const body = { error: message };
       if (error.diagnostics) body.diagnostics = error.diagnostics;
+      if (error.code === "cookie_reauth" || error.code === "human_verification") body.code = error.code;
       return response(body, error.status || 400, origin);
     }
   },
-  async scheduled(_controller, env) {
-    await scheduledCollection(env);
+  async scheduled(controller, env) {
+    await scheduledCollection(env, controller.scheduledTime);
   }
 };
