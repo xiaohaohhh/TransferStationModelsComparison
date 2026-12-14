@@ -2,10 +2,12 @@
 let cloudProviders = [], cloudLoaded = false;
 let providerAdminKey = '';
 const providerDialog = document.createElement('dialog');
+providerDialog.id = 'cloudProviderDialog';
 providerDialog.className = 'cloud-dialog';
 providerDialog.innerHTML = `
   <div class="cloud-dialog-header"><h2 id="providerDialogTitle">添加供应商</h2><button type="button" id="closeProviderDialog" aria-label="关闭">关闭</button></div>
   <form class="cloud-form" id="cloudProviderForm">
+    <div class="dialog-body">
     <fieldset id="providerFields">
     <section class="cloud-field-section"><h3>基础信息</h3><div class="cloud-form-grid">
       <label>供应商名称<input name="name" required maxlength="100"></label>
@@ -29,15 +31,18 @@ providerDialog.innerHTML = `
     </details>
     </fieldset>
     <div id="providerFormStatus" class="cloud-form-status" role="status" aria-live="polite"></div>
+    </div>
     <div class="cloud-form-footer"><button id="loadProviderCredentials" type="button">读取已保存凭据</button><button id="testCloudProvider" type="button">测试连接</button><button id="saveCloudProvider" type="submit" class="primary">保存并采集</button></div>
   </form>`;
 providerDialog.setAttribute('aria-labelledby', 'providerDialogTitle');
 document.body.append(providerDialog);
 const modelMappingsDialog = document.createElement('dialog');
+modelMappingsDialog.id = 'modelMappingsDialog';
 modelMappingsDialog.className = 'cloud-dialog model-mappings-dialog';
 modelMappingsDialog.innerHTML = `
   <div class="cloud-dialog-header"><h2 id="modelMappingsTitle">全局模型映射</h2><button type="button" id="closeModelMappings" aria-label="关闭">关闭</button></div>
   <div class="cloud-form" id="modelMappingsForm">
+    <div class="dialog-body">
     <table class="model-mappings-table"><thead><tr><th scope="col">供应商模型名或模式</th><th scope="col">官方模型名</th><th scope="col">操作</th></tr></thead><tbody id="modelMappingsRows"></tbody></table>
     <form id="modelMappingEntry" class="model-mapping-entry">
       <div class="model-mapping-pair">
@@ -47,6 +52,7 @@ modelMappingsDialog.innerHTML = `
       <div class="model-mapping-actions"><button type="button" id="cancelModelMappingEdit" hidden>取消编辑</button><button type="submit" id="applyModelMappingEntry">添加映射</button></div>
     </form>
     <div id="modelMappingsStatus" class="cloud-form-status" role="status" aria-live="polite"></div>
+    </div>
     <div class="cloud-form-footer"><button type="button" id="cancelModelMappings">关闭</button><button type="button" id="saveModelMappings" class="primary">保存全局映射</button></div>
   </div>`;
 modelMappingsDialog.setAttribute('aria-labelledby', 'modelMappingsTitle');
@@ -142,7 +148,12 @@ async function cloudRequest(path, method = 'GET', payload) {
   return body;
 }
 
-function cloudStatus(message) { $('cloudProviderStatus').textContent = message; }
+function cloudStatus(message) {
+  for (const id of ['cloudProviderStatus', 'settingsProviderStatus']) {
+    const target = $(id);
+    if (target) target.textContent = message;
+  }
+}
 function authModeLabel(mode) {
   return ({ auto: '自动', cookie: 'Cookie', pat: 'PAT', jwt: 'JWT', password: '账号密码' })[mode] || '未配置';
 }
@@ -275,7 +286,7 @@ async function formAction(save) {
 async function refreshCloudProviders() {
   const [catalog, data] = await Promise.all([cloudRequest('/api/providers'), cloudRequest('/api/snapshot')]);
   cloudProviders = catalog.providers; cloudLoaded = true;
-  normalize(data); $('drop').textContent = '云端实时数据';
+  normalize(data);
 }
 
 renderProviderManagement = function() {
@@ -289,7 +300,7 @@ renderProviderManagement = function() {
     const disabled = isProviderDisabled(provider.id), p = meta.providers?.[provider.id] || {};
     const status = providerStatus(provider.id, p);
     return `<div class="provider-manage-item${disabled ? ' is-disabled' : ''}">
-      <div><div class="provider-management-title"><strong>${esc(provider.name)}</strong><small>${esc(provider.id)} · ${esc(provider.type)}</small></div>
+      <div><div class="provider-management-title"><strong>${esc(provider.name)}</strong><small>${provider.name === provider.id ? esc(provider.type) : esc(provider.id) + ' · ' + esc(provider.type)}</small></div>
       <div class="provider-manage-meta"><span class="provider-state ${status.state}">${esc(status.label)}</span>
       ${provider.session_error ? `<span class="cloud-error">${esc(provider.session_error)}</span>` : ''}
       <span>${provider.item_count} 条 · 每 ${provider.interval_minutes} 分钟</span>
@@ -299,18 +310,25 @@ renderProviderManagement = function() {
       ${provider.running ? '<span>采集中</span>' : ''}
       ${provider.error ? `<span class="cloud-error">${esc(provider.error)}${provider.last_success ? '；保留上次成功价格' : ''}</span>` : ''}</div></div>
       <div class="provider-manage-actions">
-        <button type="button" data-cloud-action="edit" data-id="${esc(provider.id)}">编辑</button>
-        ${requiresCookieReauth(provider) ? `<button type="button" data-cloud-action="cookie-reauth" data-id="${escAttr(provider.id)}">重新验证 Cookie</button>` : ''}
         <button type="button" data-cloud-action="collect" data-id="${esc(provider.id)}" ${disabled || provider.running || requiresCookieReauth(provider) ? 'disabled' : ''}>立即采集</button>
-        <button type="button" data-cloud-action="logs" data-id="${escAttr(provider.id)}" ${provider.id ? '' : 'disabled title="旧数据缺少供应商标识"'}>日志</button>
-        <button type="button" data-cloud-action="toggle" data-id="${esc(provider.id)}">${disabled ? '启用' : '禁用'}</button>
-        <button type="button" class="danger" data-cloud-action="delete" data-id="${esc(provider.id)}">清除供应商</button>
-        <button type="button" class="danger" data-cloud-action="clear-offers" data-id="${esc(provider.id)}">清除报价</button>
+        <details class="provider-row-actions">
+          <summary>更多操作</summary>
+          <div class="provider-row-menu">
+            <button type="button" data-cloud-action="edit" data-id="${esc(provider.id)}">编辑配置与凭据</button>
+            ${requiresCookieReauth(provider) ? `<button type="button" data-cloud-action="cookie-reauth" data-id="${escAttr(provider.id)}">重新验证 Cookie</button>` : ''}
+            <button type="button" data-cloud-action="logs" data-id="${escAttr(provider.id)}" ${provider.id ? '' : 'disabled title="旧数据缺少供应商标识"'}>查看日志</button>
+            <button type="button" data-cloud-action="toggle" data-id="${esc(provider.id)}">${disabled ? '启用供应商' : '禁用供应商'}</button>
+            <button type="button" class="danger" data-cloud-action="clear-offers" data-id="${esc(provider.id)}">清除全部报价</button>
+            <button type="button" class="danger" data-cloud-action="delete" data-id="${esc(provider.id)}">清除供应商</button>
+          </div>
+        </details>
       </div></div>`;
   }).join('') : '<div class="setting-note">暂无供应商</div>';
   $('providerManagementList').querySelectorAll('[data-cloud-action]').forEach(button => {
     button.onclick = async () => {
       const id = button.dataset.id, action = button.dataset.cloudAction;
+      const rowMenu = button.closest('.provider-row-actions');
+      if (rowMenu) rowMenu.open = false;
       if (action === 'edit' || action === 'cookie-reauth') return openProviderEditor(id);
       if (action === 'toggle') { toggleProvider(id); cloudStatus('供应商状态已暂存，保存并发布后生效。'); return; }
       if (action === 'delete') { deleteProvider(id); cloudStatus('清除供应商操作需保存并发布后生效。'); return; }
@@ -344,6 +362,7 @@ renderProviderManagement = function() {
 };
 
 const logsDialog = document.createElement('dialog');
+logsDialog.id = 'collectionLogsDialog';
 logsDialog.className = 'cloud-dialog cloud-log-dialog';
 logsDialog.setAttribute('aria-labelledby', 'collectionLogTitle');
 logsDialog.innerHTML = `<div class="cloud-dialog-header"><div><h2 id="collectionLogTitle">采集日志</h2><p class="cloud-log-trace" id="collectionLogTrace">最近 30 次采集</p></div><div class="cloud-dialog-header-actions"><button type="button" id="refreshCollectionLogs">刷新</button><button type="button" id="closeCollectionLogs">关闭</button></div></div>
@@ -409,6 +428,7 @@ function showDebugDiagnostics(diagnostics) {
 }
 window.__showLogs = result => showCollectionLogs('test-connection', result.logs);
 const logHubDialog = document.createElement('dialog');
+logHubDialog.id = 'logHubDialog';
 logHubDialog.className = 'cloud-dialog cloud-log-hub-dialog';
 logHubDialog.setAttribute('aria-labelledby', 'logHubTitle');
 logHubDialog.innerHTML = `<div class="cloud-dialog-header"><div><h2 id="logHubTitle">采集与调试日志</h2><p class="cloud-log-trace">选择供应商查看最近的采集结果和 debug 事件</p></div><button type="button" id="closeLogHub">关闭</button></div>

@@ -10,7 +10,7 @@ const helperStart = html.indexOf('    function matchesRecommendationIgnoreRule('
 const source = html.slice(helperStart < 0 ? start : helperStart, end);
 
 test('defaults the price table to composite price', () => {
-  assert.match(html, /<select id="sort"><option value="composite_price">/);
+  assert.match(html, /<select id="sort"[^>]*><option value="composite_price">/);
   assert.match(html, /let sortKey='composite_price';/);
 });
 
@@ -20,6 +20,33 @@ test('offers an all-provider ignore scope and optional publish note', () => {
   assert.match(html, /id="ignoreRuleDialog"[^>]+aria-labelledby="ignoreRuleDialogTitle"/);
   assert.match(html, /id="ignoreRuleModelInput"/);
   assert.match(html, /id="ignoreRuleGroupInput"/);
+});
+
+test('keeps the compact comparison surface and management dialog hooks', () => {
+  assert.match(html, /PRICE_VIEW_FIELDS=\{model:\['model','billing_mode','provider','provider_count','composite_price'/);
+  assert.match(fs.readFileSync(__dirname + '/cloud-providers.js', 'utf8'), /id = 'cloudProviderDialog'/);
+  assert.match(fs.readFileSync(__dirname + '/cloud-providers.js', 'utf8'), /id = 'collectionLogsDialog'/);
+  assert.match(fs.readFileSync(__dirname + '/cloud-providers.js', 'utf8'), /id = 'logHubDialog'/);
+  assert.match(fs.readFileSync(__dirname + '/cloud-providers.js', 'utf8'), /id = 'modelMappingsDialog'/);
+});
+
+test('keeps mobile filters, export, and status details reachable without duplicating the price controls', () => {
+  assert.match(html, /id="filterDetails"/);
+  assert.match(html, /id="filterCount"/);
+  assert.equal((html.match(/id="exportCsv"/g) || []).length, 1);
+  assert.match(html, /id="exportCsvDesktop"/);
+  assert.match(html, /id="exportCsv"[^>]*>导出当前结果/);
+  assert.match(html, /provider-chip-meta/);
+  assert.match(html, /formatBeijingTime\(p\.fetched_at/);
+  assert.match(html, /function markSettingsDirty\(detail\)\{\$\('syncStatus'\).*draftBar/);
+});
+
+test('uses compact price headers and consistent timestamps for all provider status chips', () => {
+  assert.match(html, /label:'综合 \/ 1M'/);
+  assert.match(html, /label:'输入 \/ 1M'/);
+  assert.match(html, /label:'输出 \/ 1M'/);
+  assert.match(html, /formatBeijingTime\(p\.fetched_at\|\|''\)/);
+  assert.match(fs.readFileSync(__dirname + '/cloud-providers.css', 'utf8'), /max-height: min\(88dvh, 760px\)/);
 });
 
 function recommendations(items, rules) {

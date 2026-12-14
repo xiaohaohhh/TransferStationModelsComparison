@@ -75,7 +75,6 @@ node scripts/log-ui-smoke.mjs
 - `cmd/`：构建脚本。
 - `configs/providers/`：各中转站配置文件；新增中转站时在这里增加一个 JSON 文件。
 - `web/`：价格 JSON 查看器。
-- `site/`：Cloudflare Pages 发布目录，由 GitHub Actions 自动生成。
 - `output/`：运行时生成的 JSON 快照（默认是 `output/current.json`）。
 - `bin/`：本地或交叉编译生成的二进制文件。
 

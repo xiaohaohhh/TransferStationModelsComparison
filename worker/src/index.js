@@ -196,7 +196,7 @@ export default {
     const url = new URL(request.url);
     if (!url.pathname.startsWith("/api/")) {
       if (!env.ASSETS) return new Response("Not found", { status: 404 });
-      if (url.pathname === "/") url.pathname = "/price-viewer.html";
+      if (url.pathname === "/" || url.pathname === "/price-viewer") url.pathname = "/price-viewer.html";
       return env.ASSETS.fetch(new Request(url, request));
     }
     const origin = request.headers.get("Origin") || url.origin;
