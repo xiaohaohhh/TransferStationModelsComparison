@@ -31,7 +31,7 @@
                 <label class="file-label">导入 JSON<input id="fileInput" type="file" accept=".json,application/json"></label>
                 <button type="button" id="exportCsv">导出当前结果</button>
                 <span class="export-status" id="exportStatus" role="status" aria-live="polite"></span>
-                <span class="menu-version page-version" id="pageVersion">页面版本 v2.2.7</span>
+                <span class="menu-version page-version" id="pageVersion">页面版本 v2.2.8</span>
                 <span class="menu-version cloud-version" id="cloudVersion">公开配置版本：读取中</span>
                 <span class="menu-version sync-status" id="syncStatus" role="status" aria-live="polite">等待云端配置…</span>
               </div>
@@ -149,7 +149,7 @@
     </form>
   </dialog>
   <script>
-    const PAGE_VERSION='2.2.7';const $=id=>document.getElementById(id);let all=[];let meta={};let sortKey='composite_price';let priceView='model';let currentResultRows=[];let currentModelGroups=[];
+    const PAGE_VERSION='2.2.8';const $=id=>document.getElementById(id);let all=[];let meta={};let sortKey='composite_price';let priceView='model';let currentResultRows=[];let currentModelGroups=[];
     const preferenceKey='model-price-collector.recommendations.v1';const syncKey='model-price-collector.public-settings.v1';let preferences=loadPreferences();let recommendationCatalog=[];let publishedVersion=0;let publicSettings=emptyPublicSettings();
     $('pageVersion').textContent=`页面版本 v${PAGE_VERSION}`;
     function emptyPublicSettings(){return{hiddenModels:[],group:'maker',ignoreRules:[],expiredHistory:[],disabledProviders:[],deletedProviders:[]};}

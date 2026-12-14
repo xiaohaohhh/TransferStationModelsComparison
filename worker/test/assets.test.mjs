@@ -28,5 +28,5 @@ test("maps the public price-viewer route to the Worker-served web entry", async 
     } }
   });
   assert.equal(response.status, 200);
-  assert.equal(requestedPath, "/price-viewer.html");
+  assert.equal(requestedPath, "/price-viewer");
 });
